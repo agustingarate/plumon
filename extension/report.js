@@ -1,0 +1,393 @@
+import { indexFont, indexLicense, indexStyles, indexSearch, indexButton, indexPreviewButton, indexPreviewLink, indexExportButton, indexExportDialog, indexExportScript } from './index-ui.js';
+import { REPORT_ID } from './db.js';
+import { isReportFolder, matchesReportFolder, SESSION_FOLDER, shortId } from './names.js';
+
+export const COMMENT_LIMIT = 4000;
+const REPORT_VERSION = 1;
+const INDEX_SIGNATURE = '<!-- feedback-visual:index -->';
+const FILES = { png: 'captura.png', markdown: 'reporte.md', json: 'reporte.json' };
+
+export function publicUrl(value) {
+  const url = new URL(value);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('La página necesita una URL HTTP o HTTPS.');
+  return { url: url.origin + url.pathname, path: url.pathname };
+}
+
+export function zonedDate(date = new Date()) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, -1);
+  const offset = -date.getTimezoneOffset();
+  const digits = value => String(value).padStart(2, '0');
+  const hours = digits(Math.floor(Math.abs(offset) / 60));
+  const minutes = digits(Math.abs(offset) % 60);
+  return {
+    iso: local + (offset < 0 ? '-' : '+') + hours + ':' + minutes,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+}
+
+export function pngDimensions(blob) {
+  return blob.slice(0, 24).arrayBuffer().then(buffer => {
+    const bytes = new DataView(buffer);
+    if (bytes.byteLength !== 24 || bytes.getUint32(0) !== 0x89504e47 ||
+        bytes.getUint32(4) !== 0x0d0a1a0a || bytes.getUint32(12) !== 0x49484452) {
+      throw new Error('Chrome no devolvió una captura PNG válida.');
+    }
+    const width = bytes.getUint32(16);
+    const height = bytes.getUint32(20);
+    if (!width || !height) throw new Error('La captura está vacía.');
+    return { width, height };
+  });
+}
+
+export function makeReport(draft) {
+  const { id, comment, details } = draft;
+  const schemaVersion = details.session || details.commentArea ? 2 : REPORT_VERSION;
+  return { schemaVersion, id, ...details, comment: comment.trim(), files: FILES };
+}
+
+function block(value) {
+  const text = String(value);
+  const longest = Math.max(2, ...(text.match(/`+/g) || []).map(run => run.length));
+  const fence = '`'.repeat(longest + 1);
+  return fence + '\n' + text + '\n' + fence;
+}
+
+function size(value) {
+  return value.width + ' × ' + value.height;
+}
+
+export function reportMarkdown(report) {
+  const { selection, date, browser, os, screen, viewport, scale, png } = report;
+  const target = selection.kind === 'text'
+    ? ['### Cita', '', block(selection.quote), '', '### Contexto', '',
+      block(selection.before + ' […] ' + selection.after), '', '### Ubicación DOM', '', block(selection.selector)]
+    : selection.kind === 'area'
+      ? ['### Área libre', '', 'Coordenadas y dimensiones de la marca en píxeles CSS.', '', block(JSON.stringify(selection.rects))]
+      : ['### Ubicación DOM', '', block(selection.selector)];
+  const build = report.build
+    ? ['', '## Build', '', block(report.build.value), '', 'Fuente', '', block(report.build.source)]
+    : [];
+
+  return [
+    '# Feedback visual', '',
+    '## Comentario', '', block(report.comment), '',
+    '![Captura con la marca y el comentario](captura.png)', '',
+    ...(report.session ? ['## Sesión', '', block(report.project.name), '', 'Inicio · ' + report.session.startedAt.iso,
+      'ID de sesión · ' + shortId(report.session.id), 'ID de reporte · ' + shortId(report.id), ''] : []),
+    '## Página', '', block(report.url), '', 'Ruta', '', block(report.path), '',
+    '## Selección', '', ...target, '',
+    '## Entorno', '',
+    '- Fecha y zona horaria · ' + date.iso + ' (' + date.timeZone + ')',
+    '- Navegador · ' + [browser.name, browser.version].filter(Boolean).join(' '),
+    '- Sistema operativo · ' + [os.name, os.version].filter(Boolean).join(' '),
+    '- Pantalla en píxeles CSS · ' + size(screen),
+    '- Área visible en píxeles CSS · ' + size(viewport),
+    '- Desplazamiento de página en píxeles CSS · ' + viewport.scrollX + ', ' + viewport.scrollY,
+    '- Escala · zoom de Chrome ' + scale.browserZoom + '×, densidad CSS ' + scale.devicePixelRatio +
+      '×, zoom visual ' + scale.visualViewport + '×',
+    '- PNG en píxeles · ' + size(png),
+    ...(report.viewportPng ? ['- Área de la página dentro del PNG · ' + size(report.viewportPng)] : []),
+    '- Áreas de formularios ocultas en el PNG · ' + (report.privacy?.maskedFormAreas ?? 0), ...build, '',
+  ].join('\n');
+}
+
+const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const html = value => String(value).replace(/[&<>"']/g, character => htmlEntities[character]);
+
+function reportLink(href, label) {
+  return indexButton.replace('__INDEX_HREF__', () => html(href)).replace('__INDEX_LABEL__', () => html(label));
+}
+
+function exportButton(scope, label) {
+  return indexExportButton.replace('__SCOPE__', scope).replaceAll('__LABEL__', label);
+}
+
+const historyDate = new Intl.DateTimeFormat('es-AR', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
+});
+
+function displayDate(iso) {
+  // The ISO offset records the local time at capture, even when the index travels.
+  return historyDate.format(new Date(iso.replace(/[+-]\d{2}:?\d{2}$/, 'Z')));
+}
+
+function historyTime(iso, label = '') {
+  return '<time datetime="' + html(iso) + '">' + label + html(displayDate(iso)) + '</time>';
+}
+
+export function historyParts(reports, { sessionName, projectId, settings = false } = {}) {
+  const sorted = [...reports].sort((a, b) => Date.parse(b.date.iso) - Date.parse(a.date.iso));
+  const sessionReport = sessionName ? sorted[0] : null;
+  const pageTitle = sessionName ? 'Reportes de la sesión' : 'Índice general';
+  const sessionMeta = sessionReport ? '<p class="history-meta" id="session-meta"><span>' + html(sessionReport.project.name) + '</span>' +
+    historyTime(sessionReport.session.startedAt.iso, 'Inicio · ') +
+    '<span class="history-id">ID de sesión ' + shortId(sessionReport.session.id) + '</span></p>' : '';
+  const backLink = sessionName ? reportLink('../index.html', 'Índice general') : '';
+  const groups = new Map();
+  for (const report of sorted) {
+    const key = report.session?.directory ?? '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(report);
+  }
+  const sections = [...groups.values()].map(group => {
+    const { session, project } = group[0];
+    const title = session ? 'Sesión de ' + project.name : 'Reportes anteriores';
+    const groupLabel = session ? title + ' · ' + displayDate(session.startedAt.iso) + ' · ' + shortId(session.id) : title;
+    const meta = session ? '<p class="history-meta">' + historyTime(session.startedAt.iso, 'Inicio · ') +
+      '<span class="history-id">ID de sesión ' + shortId(session.id) + '</span></p>' : '';
+    const rows = group.map(report => {
+      const path = html(report.relativePath ?? report.id);
+      const capture = path + '/captura.png';
+      const thumb = settings ? 'button' : 'a';
+      const thumbAttrs = settings ? 'type="button"' : 'href="' + capture + '" target="_blank" rel="noopener"';
+      const quote = report.selection.kind === 'text' ? '<p class="quote">' + html(report.selection.quote) + '</p>' : '';
+      const target = report.selection.kind === 'area' ? JSON.stringify(report.selection.rects) :
+        report.selection.kind === 'text' ? report.selection.quote : report.selection.selector;
+      return `<li class="report" data-id="${html(report.id)}" data-path="${path}" data-target="${html(target || '')}" data-viewport="${html(report.viewport ? size(report.viewport) : '')}">
+      <${thumb} class="thumb" data-capture ${thumbAttrs} aria-label="Ver captura en otra pestaña"><img loading="lazy" ${settings ? 'data-preview="' + html(report.id) + '"' : 'src="' + capture + '"'} alt=""></${thumb}>
+      <div class="detail">
+        <div class="history-meta">${historyTime(report.date.iso)}<span class="history-id">ID de reporte ${shortId(report.id)}</span></div>
+        <p class="comment">${html(report.comment)}</p>
+        <p class="url">${html(report.url)}</p>${quote}
+        <nav aria-label="Archivos del reporte">
+          ${settings ? '' : reportLink(path + '/reporte.md', 'Markdown')}
+          ${settings ? '' : reportLink(path + '/reporte.json', 'JSON')}
+          ${settings ? indexPreviewButton : indexPreviewLink.replace('__CAPTURE__', () => capture)}
+          ${exportButton('one', 'Exportar')}
+        </nav>
+      </div>
+    </li>`;
+    }).join('\n');
+    const link = session && !settings ? reportLink(session.directory + '/index.html', 'Ver índice de la sesión') : '';
+    const heading = !sessionName && (session || groups.size > 1) ?
+      '<div class="session-header"><div><h2>' + html(title) + '</h2>' + meta + '</div>' + link + '</div>' : '';
+    const startedAt = session ? ' data-started-at="' + html(session.startedAt.iso) + '"' : '';
+    return '<section class="session" data-title="' + html(groupLabel) + '"' + startedAt + '>' + heading + '<ul>' + rows + '</ul></section>';
+  }).join('\n');
+  const styles = `
+${settings ? '@scope (#history) {' : `${indexStyles}
+@font-face{font-family:Geist;src:url(${indexFont}) format('woff2');font-weight:100 900;font-display:swap}
+:root{color-scheme:light;background:var(--background);color:var(--foreground);font:100%/1.5 Geist,system-ui,sans-serif}
+body{font-family:Geist,system-ui,sans-serif}[data-history]{max-width:57rem;margin:auto;padding:clamp(1.25rem,5vw,3rem)}`}
+header{border-bottom:1px solid var(--border);padding-bottom:1.25rem}h1{font-size:2rem;font-weight:600;line-height:1.15;letter-spacing:-.03em;margin:0 0 .55rem}.index-tools{display:grid;justify-items:start;gap:.85rem;margin-top:1.25rem}.index-search{width:min(100%,27rem)}.muted{color:var(--muted-foreground);font-size:.875rem;margin-bottom:.6rem}
+p{margin:.3rem 0;overflow-wrap:anywhere}.count,.history-meta,.url,.quote{color:var(--muted-foreground);font-size:.875rem}.count{margin-top:1rem}
+.session-header{display:flex;align-items:center;justify-content:space-between;gap:.5rem 1rem;flex-wrap:wrap;margin:1.5rem 0 .35rem}
+.session h2{font-size:1.05rem;font-weight:600;line-height:1.3;margin:0;overflow-wrap:anywhere}
+.history-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:.15rem .75rem;line-height:1.4}
+.history-id{white-space:nowrap}
+[hidden]{display:none!important}ul{list-style:none;margin:0;padding:0}.report{display:grid;grid-template-columns:12rem minmax(0,1fr);gap:1.15rem;padding:1.1rem 0;border-bottom:1px solid var(--border)}
+.report[hidden]{display:none}.thumb{display:block;align-self:start;background:var(--muted);border-radius:.4rem;overflow:hidden}.thumb img{display:block;width:100%;aspect-ratio:16/10;object-fit:contain}
+.thumb:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.comment{white-space:pre-wrap;font-weight:650}nav{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
+@media(max-width:29rem){.report{grid-template-columns:minmax(0,1fr);gap:.6rem}.thumb{max-width:14rem}}
+#export-dialog{margin:auto;width:min(42rem,calc(100% - 2rem));max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:.8rem;background:var(--background);color:var(--foreground);padding:0}
+#export-dialog::backdrop{background:rgb(0 0 0 / .45)}
+.export-layout{display:grid;gap:1rem;padding:1.25rem}.export-heading,.export-actions{display:flex;justify-content:space-between;gap:.6rem;align-items:center;flex-wrap:wrap}
+.export-heading h2{font-size:1.2rem;font-weight:600}.export-actions{justify-content:flex-end}
+#export-list{max-height:30dvh;overflow:auto;padding:.65rem;border:1px solid var(--border);border-radius:.5rem}
+#export-list label{display:flex;align-items:center;gap:.65rem;padding:.35rem;overflow-wrap:anywhere;cursor:pointer;font-size:.8125rem;line-height:1.35}
+#export-list [data-slot=checkbox]{flex:none}#export-list fieldset{min-width:0;margin-top:.65rem;border-top:1px solid var(--border)}
+#export-list legend{max-width:100%}
+#export-list legend,#export-list>label{font-weight:600}
+#export-list img{width:3rem;height:2rem;object-fit:contain;flex:none;background:var(--muted)}
+.export-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr));gap:.75rem}
+.export-fields [data-slot=native-select-wrapper]{width:100%}
+.export-select{width:100%;height:2.25rem;padding:0 .75rem;font-size:.875rem;font-weight:400;line-height:1.25rem;border-color:var(--input);background:var(--background)}
+select.export-select{padding-inline-end:2.25rem}
+.export-select:hover{background:var(--accent);color:var(--accent-foreground)}
+.export-select .export-chevron,.export-select+[data-slot=native-select-icon]{color:var(--muted-foreground);opacity:1}
+.export-select+[data-slot=native-select-icon]{right:.75rem}
+.export-selection-comment{white-space:pre-wrap;font-weight:500}
+.export-comment{background:var(--muted);padding:.75rem 1rem;border-radius:.35rem;min-width:0}
+.export-comment figcaption{font-size:.75rem;font-weight:600;color:var(--muted-foreground)}
+.export-comment blockquote{white-space:pre-wrap;overflow-wrap:anywhere;margin:.3rem 0 0;font-weight:500}
+.export-icons,.copy-control{display:inline-flex;align-items:center}
+[data-export] .export-divider[data-orientation=vertical]{height:1rem;margin-inline:.125rem}
+.export-icons>span,.export-icons>small{display:grid;place-items:center;width:1.6rem;height:1.6rem;border:2px solid var(--background);border-radius:50%;background:var(--secondary);color:var(--foreground)}
+.export-icons>*+*{margin-inline-start:-.45rem}.export-icons>small{font:500 .75rem/1 Geist,sans-serif}
+.export-icons [data-brand=Figma]{background:#d9f0e8;color:#184f40}.export-icons [data-brand=Claude]{background:#f7daca;color:#8c4129}.export-icons svg{width:.85rem;height:.85rem}
+.copy-control button,.copy-control select{height:2.25rem;padding-block:0;font-weight:500;line-height:1.25rem}
+.copy-control button{border-radius:.4rem 0 0 .4rem}
+.copy-control select{border-radius:0 .4rem .4rem 0;padding-inline:.625rem 1.6rem;field-sizing:content;background:var(--background)}
+.copy-control select:hover{background:var(--accent)}
+.copy-control [data-slot=native-select-icon]{right:.375rem;width:.875rem;height:.875rem;opacity:1}
+.repo-import>summary{display:inline-flex;align-items:center;gap:.5rem;min-height:2rem;max-width:100%;border-radius:.35rem;font-size:.875rem;font-weight:500;cursor:pointer}
+.repo-import>summary::-webkit-details-marker{display:none}
+.repo-import>summary:hover{text-decoration:underline;text-underline-offset:.18em}
+.repo-import>summary:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.repo-import>summary>svg{width:1rem;height:1rem;color:var(--muted-foreground)}
+.repo-import[open]>summary>svg{transform:rotate(180deg)}
+.repo-source{display:grid;gap:.625rem;margin-top:.375rem;padding:.75rem;background:var(--muted);border-radius:.5rem;font-size:.8125rem}
+.repo-source p{margin:0;overflow-wrap:anywhere}
+.repo-source-path{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.35rem;width:100%}
+.repo-source-path textarea{overflow-wrap:anywhere;background:var(--background)}
+.repo-source>div:empty{display:none}
+.export-agent-value{display:inline-flex;align-items:center;gap:.5rem}
+.export-agent-value>svg{color:var(--muted-foreground)}
+.agent-menu{min-width:var(--radix-select-trigger-width);max-height:var(--radix-select-content-available-height);overflow:auto;padding:.25rem;border:1px solid var(--border);border-radius:.5rem;background:var(--background);color:var(--foreground);box-shadow:0 .35rem 1rem #0002}
+.agent-option{display:grid;grid-template-columns:1rem minmax(0,1fr) 1rem;align-items:center;gap:.5rem;padding:.45rem .5rem;border-radius:.25rem;outline:none;font-size:.875rem;cursor:default}
+.agent-option[data-highlighted]{background:var(--accent);color:var(--accent-foreground)}
+.agent-option svg{width:1rem;height:1rem}.agent-option>svg{color:var(--muted-foreground)}
+.copy-control:has([hidden]) button{border-radius:.4rem}.copy-control select{border-left:0}#export-list fieldset>div>label{padding:.45rem .25rem .45rem 1rem}
+#export-dialog footer{display:grid;gap:.75rem}
+#export-dialog footer>:empty{display:none}
+#export-count,#export-reopen{font-size:.875rem}#export-count{margin:0}#export-reopen a{text-decoration:underline}
+${settings ? '}' : ''}`;
+  const body = `<section data-history data-exports="${settings ? '' : (globalThis.chrome?.runtime?.getURL?.('exports.html') || '')}" data-project="${html(projectId ?? sessionReport?.project?.id ?? sorted.find(report => report.project?.id)?.project.id ?? '')}">
+<header>${settings ? '' : '<h1>' + pageTitle + '</h1>'}${sessionMeta}${backLink}<div class="index-tools">${indexSearch}${sorted.length ? exportButton('many', 'Exportar todos') : ''}</div></header>
+<p class="count" role="status" id="count">${sorted.length ? sorted.length + (sorted.length === 1 ? ' reporte' : ' reportes') : 'Todavía no hay reportes.'}</p>
+${sections}</section>${indexExportDialog}`;
+  return { body, styles, pageTitle };
+}
+
+export function renderIndex(reports, options) {
+  const { body, styles, pageTitle } = historyParts(reports, options);
+  return `<!doctype html>
+${INDEX_SIGNATURE}
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="feedback-index-id" content="${crypto.randomUUID()}">
+<!-- ${indexLicense} -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: 'self'; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>${pageTitle} · Feedback visual</title>
+<style>${styles}</style></head><body>${body}
+<script>${indexExportScript}</script></body></html>\n`;
+}
+
+export async function writeFile(folder, name, content) {
+  const handle = await folder.getFileHandle(name, { create: true });
+  const stream = await handle.createWritable();
+  try {
+    await stream.write(content);
+    await stream.close();
+  } catch (error) {
+    try { await stream.abort(); } catch {}
+    throw error;
+  }
+}
+
+async function readCompletedReport(folder, name, sessionName, expectedId, include) {
+  try {
+    const json = await (await folder.getFileHandle(FILES.json)).getFile();
+    const report = JSON.parse(await json.text());
+    if (!report || ![1, 2].includes(report.schemaVersion) || !matchesReportFolder(name, report.id) ||
+        typeof report.comment !== 'string' || typeof report.url !== 'string' || !Number.isFinite(Date.parse(report.date?.iso)) ||
+        !['text', 'dom', 'area'].includes(report.selection?.kind)) return null;
+    if (expectedId && report.id !== expectedId) {
+      throw new Error('Esa carpeta de reporte ya contiene otro identificador.');
+    }
+    if (sessionName && (report.session?.directory !== sessionName || !REPORT_ID.test(report.session.id) ||
+        !Number.isFinite(Date.parse(report.session.startedAt?.iso)) || typeof report.project?.name !== 'string')) return null;
+    if (!sessionName && report.session) return null;
+    if (include && !include(report)) return null;
+    const png = await (await folder.getFileHandle(FILES.png)).getFile();
+    const markdown = await (await folder.getFileHandle(FILES.markdown)).getFile();
+    await pngDimensions(png);
+    return markdown.size ? report : null;
+  } catch (error) {
+    if (['NotFoundError', 'TypeMismatchError', 'SyntaxError'].includes(error.name) ||
+        error.message === 'Chrome no devolvió una captura PNG válida.' || error.message === 'La captura está vacía.') return null;
+    throw error;
+  }
+}
+
+export async function assertIndexTarget(folder) {
+  let existing;
+  try {
+    existing = await (await folder.getFileHandle('index.html')).getFile();
+  } catch (error) {
+    if (error.name === 'NotFoundError') return false;
+    if (error.name !== 'TypeMismatchError') throw error;
+  }
+  if (existing && (existing.size === 0 || (await existing.slice(0, 256).text()).includes(INDEX_SIGNATURE))) return true;
+  throw Object.assign(new Error('La carpeta ya tiene otro index.html. Elegí una carpeta dedicada.'), { name: 'IndexConflictError' });
+}
+
+async function collectSessionReports(folder, sessionName, include) {
+  const reports = [];
+  for await (const [name, entry] of folder.entries()) {
+    if (entry.kind !== 'directory' || !isReportFolder(name)) continue;
+    const report = await readCompletedReport(entry, name, sessionName, undefined, include);
+    if (report) reports.push({ ...report, relativePath: name });
+  }
+  return reports;
+}
+
+// Read the same completed reports used by the offline indexes, without rewriting files.
+export async function projectReports(folder, projectId, url) {
+  const reports = [];
+  const include = report => (!url || report.url === url) && (!report.project?.id || report.project.id === projectId);
+  const add = (report, relativePath) => {
+    reports.push({ ...report, relativePath });
+  };
+  for await (const [name, entry] of folder.entries()) {
+    if (entry.kind !== 'directory') continue;
+    if (SESSION_FOLDER.test(name)) {
+      for (const report of await collectSessionReports(entry, name, include)) add(report, name + '/' + report.relativePath);
+    } else if (REPORT_ID.test(name)) {
+      const report = await readCompletedReport(entry, name, undefined, undefined, include);
+      if (report) add(report, name);
+    }
+  }
+  return reports.sort((a, b) => Date.parse(b.date.iso) - Date.parse(a.date.iso));
+}
+
+export async function pageReports(folder, projectId, url) {
+  return (await projectReports(folder, projectId, url)).map(({ id, selection, viewport, comment, date, relativePath }) =>
+    ({ id, selection, viewport, comment, date, relativePath }));
+}
+
+export async function pageCapture(folder, projectId, url, id, path) {
+  const parts = typeof path === 'string' ? path.split('/') : [];
+  const name = parts.at(-1);
+  const session = parts.length === 2 ? parts[0] : undefined;
+  if (!((parts.length === 1 && name === id) || (session && SESSION_FOLDER.test(session))) ||
+      !matchesReportFolder(name, id)) throw new Error('Ruta de reporte inválida.');
+  const parent = session ? await folder.getDirectoryHandle(session) : folder;
+  const directory = await parent.getDirectoryHandle(name);
+  const report = await readCompletedReport(directory, name, session, id);
+  if (!report || report.url !== url || (report.project?.id && report.project.id !== projectId)) {
+    throw new Error('El reporte ya no está en esta pantalla.');
+  }
+  const file = await (await directory.getFileHandle(FILES.png)).getFile();
+  return file instanceof Blob ? file : file.readImage();
+}
+
+export async function rebuildIndex(folder) {
+  await assertIndexTarget(folder);
+  const reports = [];
+  const sessions = [];
+  for await (const [name, entry] of folder.entries()) {
+    if (entry.kind !== 'directory') continue;
+    if (SESSION_FOLDER.test(name)) {
+      const hasIndex = await assertIndexTarget(entry);
+      const group = await collectSessionReports(entry, name);
+      if (group.length || hasIndex) sessions.push({ name, entry, group });
+    } else if (REPORT_ID.test(name)) {
+      const report = await readCompletedReport(entry, name);
+      if (report) reports.push({ ...report, relativePath: name });
+    }
+  }
+  for (const { name, entry, group } of sessions) {
+    await writeFile(entry, 'index.html', renderIndex(group, { sessionName: name }));
+    for (const report of group) reports.push({ ...report, relativePath: name + '/' + report.relativePath });
+  }
+  await writeFile(folder, 'index.html', renderIndex(reports));
+  return reports.length;
+}
+
+export async function publishReport(folder, draft) {
+  const report = makeReport(draft);
+  const sessionName = report.session?.directory;
+  const name = draft.placement?.reportDirectory || report.id;
+  const parent = sessionName ? await folder.getDirectoryHandle(sessionName, { create: true }) : folder;
+  const directory = await parent.getDirectoryHandle(name, { create: true });
+  const completed = await readCompletedReport(directory, name, sessionName, report.id);
+  if (!completed || completed.comment !== report.comment || completed.schemaVersion !== report.schemaVersion) {
+    await writeFile(directory, FILES.png, draft.png);
+    await writeFile(directory, FILES.markdown, reportMarkdown(report));
+    // Write the JSON last so an interrupted first save stays out of the index.
+    await writeFile(directory, FILES.json, JSON.stringify(report, null, 2) + '\n');
+  }
+  await rebuildIndex(folder);
+  return name;
+}

@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { pageCapture, pageReports, publishReport, publicUrl, rebuildIndex, zonedDate } from '../extension/report.js';
+
+class Directory {
+  kind = 'directory';
+  entriesByName = new Map();
+
+  constructor(name, fail = { file: null }) {
+    this.name = name;
+    this.fail = fail;
+  }
+
+  async *entries() {
+    yield* this.entriesByName;
+  }
+
+  async getDirectoryHandle(name, { create = false } = {}) {
+    if (!this.entriesByName.has(name) && create) this.entriesByName.set(name, new Directory(name, this.fail));
+    const entry = this.entriesByName.get(name);
+    if (!entry) throw new DOMException('Falta la carpeta.', 'NotFoundError');
+    if (entry.kind !== 'directory') throw new DOMException('No es una carpeta.', 'TypeMismatchError');
+    return entry;
+  }
+
+  async getFileHandle(name, { create = false } = {}) {
+    if (!this.entriesByName.has(name) && create) this.entriesByName.set(name, { content: new Blob() });
+    const entry = this.entriesByName.get(name);
+    if (!entry) throw new DOMException('Falta el archivo.', 'NotFoundError');
+    if (entry.kind === 'directory') throw new DOMException('No es un archivo.', 'TypeMismatchError');
+    return {
+      getFile: async () => entry.content,
+      createWritable: async () => {
+        let staged;
+        return {
+          write: async value => { staged = new Blob([value]); },
+          close: async () => {
+            if (this.fail.file === name) throw new Error('Fallo simulado de escritura');
+            entry.content = staged;
+          },
+          abort: async () => { staged = undefined; },
+        };
+      },
+    };
+  }
+}
+
+const id = '0ad9b0f9-1cdd-4641-8027-60202c709934';
+const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jw4UAAAAASUVORK5CYII=', 'base64');
+const draft = {
+  id,
+  png: new Blob([image], { type: 'image/png' }),
+  comment: '<script>literal</script>',
+  details: {
+    ...publicUrl('http://localhost:3000/login?secret=test#private'),
+    date: zonedDate(new Date('2026-11-24T18:00:00Z')),
+    selection: { kind: 'dom', selector: 'main:nth-of-type(1)' },
+    browser: { name: 'Chrome' }, os: { name: 'macOS' },
+    screen: { width: 800, height: 600 },
+    viewport: { width: 390, height: 220, scrollX: 0, scrollY: 10 },
+    scale: { browserZoom: 1, devicePixelRatio: 1, visualViewport: 1 },
+    png: { width: 1, height: 1 },
+  },
+};
+
+async function read(folder, name) {
+  return (await (await folder.getFileHandle(name)).getFile()).text();
+}
+
+test('omite la query y el fragmento y conserva fecha con desplazamiento horario', () => {
+  assert.equal(draft.details.url, 'http://localhost:3000/login');
+  assert.match(draft.details.date.iso, /[+-]\d{2}:\d{2}$/);
+  assert.equal(Date.parse(draft.details.date.iso), Date.parse('2026-11-24T18:00:00Z'));
+});
+
+test('reintenta el índice después de confirmar el JSON sin duplicar el reporte', async () => {
+  const folder = new Directory('reportes');
+  folder.fail.file = 'index.html';
+  await assert.rejects(publishReport(folder, draft), /Fallo simulado/);
+  const report = await folder.getDirectoryHandle(id);
+  assert.equal(JSON.parse(await read(report, 'reporte.json')).id, id);
+  folder.fail.file = null;
+
+  assert.equal(await publishReport(folder, draft), id);
+  assert.deepEqual([...folder.entriesByName.keys()], [id, 'index.html']);
+  const index = await read(folder, 'index.html');
+  assert.match(index, /&lt;script&gt;literal&lt;\/script&gt;/);
+  assert.equal(await rebuildIndex(folder), 1);
+});
+
+test('preserva un index.html preexistente de otro proyecto', async () => {
+  const folder = new Directory('otro-proyecto');
+  const entry = await folder.getFileHandle('index.html', { create: true });
+  const stream = await entry.createWritable();
+  await stream.write('<h1>Contenido previo</h1>');
+  await stream.close();
+  await assert.rejects(rebuildIndex(folder), { name: 'IndexConflictError' });
+  assert.equal(await read(folder, 'index.html'), '<h1>Contenido previo</h1>');
+});
+
+test('agrupa un reporte de área en su sesión junto al índice de reportes anteriores', async () => {
+  const folder = new Directory('reportes');
+  await publishReport(folder, draft);
+  const { reportFolderName, sessionFolderName } = await import('../extension/names.js');
+  const nextId = '57a587dd-6d8c-4d22-aa3b-6b7f7df04b54';
+  const sessionId = '93a10ff5-d7ca-4e1f-a7ee-40299d5da69a';
+  const directory = sessionFolderName(draft.details.date, sessionId);
+  const comment = 'Área con íconos';
+  const name = reportFolderName(comment, nextId);
+  const areaDraft = {
+    ...draft, id: nextId, comment,
+    placement: { reportDirectory: name },
+    details: {
+      ...draft.details,
+      date: { ...draft.details.date, iso: '2026-11-24T15:02:00-03:00' },
+      selection: { kind: 'area', rects: [{ x: 1, y: 2, width: 10, height: 20 }] },
+      project: { name: 'Way', id: 'way' },
+      session: { id: sessionId, directory, startedAt: draft.details.date },
+    },
+  };
+  assert.equal(name, 'area-con-iconos--57a587dd6d8c');
+  assert.equal(reportFolderName('✨', nextId), nextId);
+  assert.equal(await publishReport(folder, areaDraft), name);
+  const index = await read(folder, 'index.html');
+  assert.ok(index.includes(directory + '/' + name + '/captura.png'));
+  assert.ok(index.includes(id + '/captura.png'));
+  assert.ok(index.includes(directory + '/index.html'));
+  assert.match(index, /Reportes anteriores/);
+  assert.match(index, /<h2>Sesión de Way<\/h2>/);
+  assert.match(index, /ID de sesión 93a10ff5d7ca/);
+  assert.match(index, /ID de reporte 57a587dd6d8c/);
+  assert.match(index, /datetime="2026-11-24T15:02:00-03:00">24 de nov de 2026, 15:02/);
+  const session = await folder.getDirectoryHandle(directory);
+  const sessionIndex = await read(session, 'index.html');
+  assert.match(sessionIndex, /href="\.\.\/index\.html"/);
+  assert.ok(sessionIndex.includes(name + '/captura.png'));
+  assert.ok(!sessionIndex.includes(directory + '/' + name + '/captura.png'));
+  assert.match(sessionIndex, /ID de sesión 93a10ff5d7ca/);
+  assert.doesNotMatch(sessionIndex, /literal/);
+  assert.equal(await rebuildIndex(folder), 2);
+
+  const history = await pageReports(folder, 'way', draft.details.url);
+  assert.deepEqual(new Set(history.map(item => item.id)), new Set([id, nextId]));
+  assert.deepEqual(await pageReports(folder, 'way', 'http://localhost:3000/otra'), []);
+  assert.deepEqual((await pageReports(folder, 'otro', draft.details.url)).map(item => item.id), [id]);
+  const path = directory + '/' + name;
+  assert.equal((await pageCapture(folder, 'way', draft.details.url, nextId, path)).size, image.length);
+  await assert.rejects(pageCapture(folder, 'otro', draft.details.url, nextId, path));
+  await assert.rejects(pageCapture(folder, 'way', 'http://localhost:3000/otra', nextId, path));
+  await assert.rejects(pageCapture(folder, 'way', draft.details.url, nextId, '../' + name));
+});

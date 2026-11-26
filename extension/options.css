@@ -1,0 +1,43 @@
+@font-face {
+  font-family: Geist;
+  src: url("assets/geist.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("assets/geist-mono.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root { color-scheme: light; }
+body { font-family: var(--feedback-font-sans); font-size: 1rem; }
+[hidden] { display: none !important; }
+code { font-family: var(--feedback-font-mono); }
+.notice { font-size: .875rem; overflow-wrap: anywhere; }
+.notice:empty { display: none; }
+.drafts { margin: 0; padding: 0; list-style: none; }
+.draft { padding-block: .75rem; }
+.draft:not([hidden]) ~ .draft { border-top: 1px solid var(--border); }
+.draft details { overflow-wrap: anywhere; }
+.draft summary { cursor: pointer; font-size: .875rem; font-weight: 500; }
+.draft time { color: var(--muted-foreground); font-weight: 400; }
+[data-session-state]::before { content: ""; width: 6px; height: 6px; flex: none; border-radius: 50%; background: #737373; }
+[data-session-state="active"]::before { background: #15803d; }
+[data-session-state="finished"]::before { background: #be123c; }
+::selection { background: var(--secondary); color: var(--foreground); }
+
+.shell-header{height:4rem;display:flex;align-items:center;gap:.75rem;padding:0 clamp(1rem,3vw,2.75rem);border-bottom:1px solid var(--border)}
+.shell-header h1{font-size:1.125rem;line-height:1.5;font-weight:600;letter-spacing:-.025em}
+.shell-project{position:relative;margin-left:auto;min-width:0;color:var(--muted-foreground)}
+.shell-project select{max-width:min(15rem,40vw);padding-block:0;padding-inline-start:2.25rem;color:var(--foreground);text-overflow:ellipsis}
+.shell-project>svg{position:absolute;inset-inline-start:.75rem;top:50%;transform:translateY(-50%);pointer-events:none}
+.shell-content{width:100%;max-width:74rem;margin-inline:auto;padding:clamp(1.2rem,3vw,2.75rem);display:flex;flex-direction:column;gap:1.25rem}
+.shell-content #history:empty,.shell-content #state:empty{display:none}
+@media(max-width:34rem){.shell-header{gap:.4rem}.shell-header h1{font-size:1rem}}
+.launch-panel{max-width:34rem;margin:12vh auto;padding:2rem;display:grid;gap:1rem}.launch-panel h1{font-size:1.5rem;font-weight:600}.launch-panel a{text-decoration:underline}
+
+#launch-queue:empty{display:none}
