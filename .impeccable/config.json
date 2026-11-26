@@ -1,0 +1,20 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "geist",
+        "createdAt": "2026-11-25T21:51:51.488Z",
+        "reason": "Codex: el README documenta Geist como tipografía de la extensión y los índices la incrustan para conservarla sin conexión."
+      },
+      {
+        "rule": "overused-font",
+        "value": "geist mono",
+        "createdAt": "2026-11-26T00:56:07.250Z",
+        "reason": "Codex: el README documenta Geist Mono como tipografía empaquetada y la interfaz la usa en código y rutas de archivos."
+      }
+    ]
+  }
+}
