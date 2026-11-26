@@ -1,0 +1,301 @@
+// Exercise the standard Chrome folder flow with no registered native host.
+import assert from 'node:assert/strict';
+import { cp, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openChrome, evaluate, wait } from './chrome-cdp.mjs';
+
+const project = fileURLToPath(new URL('../', import.meta.url));
+const temp = await mkdtemp(join(tmpdir(), 'feedback-shell-'));
+const ext = join(temp, 'extension');
+await cp(join(project, 'extension'), ext, { recursive: true });
+const launchPage = join(ext, 'launch.html');
+const launchHTML = await readFile(launchPage, 'utf8');
+await writeFile(launchPage, launchHTML.replace('<script type="module"', '<script src="test-launch.js"></script><script type="module"'));
+await writeFile(join(ext, 'test-launch.js'), `
+  window.launchRequests = [];
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a');
+    if (!['cursor:', 'claude:', 'codex:'].includes(link?.protocol)) return;
+    event.preventDefault();
+    window.launchRequests.push(link.href);
+  }, true);
+`);
+const manifest = JSON.parse(await readFile(join(ext, 'manifest.json')));
+manifest.optional_permissions = ['nativeMessaging'];
+manifest.permissions.push('downloads');
+await writeFile(join(ext, 'manifest.json'), JSON.stringify(manifest));
+const downloads = join(temp, 'downloads');
+await mkdir(downloads);
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jw4UAAAAASUVORK5CYII=', 'base64');
+const app = openChrome(join(temp, 'profile'), ['--headless=new']);
+try {
+  await app.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+  const { id } = await app.send('Extensions.loadUnpacked', { path: ext });
+  const tab = await app.page('chrome-extension://' + id + '/options.html');
+  const run = expr => evaluate(tab.call, expr, { userGesture: true });
+  async function until(expr) {
+    for (let i = 0; i < 160; i++) {
+      if (await run(expr)) return;
+      await wait(50);
+    }
+    throw new Error(expr + ' · ' + await run("location.href + ' · ' + document.body.innerText.slice(-700)"));
+  }
+  await until("!!document.querySelector('#project-form')");
+  await run(`(async()=>{
+    const folder=await(await navigator.storage.getDirectory()).getDirectoryHandle('reportes',{create:true});
+    const {putSetting,putDraft}=await import('./db.js');
+    await putSetting('projects',[{id:'checkout',name:'Checkout',origins:['https://example.test'],destination:folder},{id:'portal',name:'Portal',origins:['https://portal.example.test']}]);
+    for (const [host, project] of [['example.test'], ['portal.example.test'], ['unknown.example.test'],
+      ['portal.example.test', {id:'checkout',name:'Checkout'}]]) {
+      await putDraft({id:crypto.randomUUID(),comment:'Prueba',details:{url:'https://'+host,path:'/',date:{iso:'2026-11-24T12:00:00Z'}},
+        ...(project ? {placement:{project}} : {})});
+    }
+    const {writeFile}=await import('./report.js');
+    for(let i=0;i<8;i++){
+      const id=crypto.randomUUID(), dir=await folder.getDirectoryHandle(id,{create:true});
+      const report={id, schemaVersion:1, comment:'Hallazgo '+(i+1), url:'https://example.test/pago',date:{iso:'2026-11-24T12:00:00Z'},selection:{kind:'dom',selector:'main'}};
+      await writeFile(dir,'reporte.json',JSON.stringify(report));await writeFile(dir,'reporte.md',report.comment);
+      await writeFile(dir,'captura.png',Uint8Array.from(atob(${JSON.stringify(png.toString('base64'))}),c=>c.charCodeAt(0)));
+    }
+  })()`);
+  await tab.call('Page.navigate', { url: 'chrome-extension://' + id + '/options.html?project=checkout' });
+  await until("document.querySelector('#draft-count')?.textContent === '2 borradores pendientes.'");
+  const selectProject = value => run(`{
+    const select = document.querySelector('#project-select');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change'));
+  }`);
+  await selectProject('portal');
+  await until("document.querySelector('#draft-count').textContent === '1 borrador pendiente.'");
+  await selectProject('');
+  await until("document.querySelector('#draft-count').textContent === '4 borradores pendientes.'");
+  await selectProject('checkout');
+  await until("!document.querySelector('#open-folder').disabled");
+  await run(`window.showDirectoryPicker = async options => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('reportes');
+    window.openedFolder = options.mode === 'read' && await folder.isSameEntry(options.startIn);
+    throw new DOMException('Cancelado', 'AbortError');
+  }; document.querySelector('#open-folder').click();`);
+  await until('window.openedFolder === true');
+  assert.equal(await run("document.querySelector('#native-setup') === null"), true);
+  await run("document.querySelector('#delete-drafts').click()");
+  await until("document.querySelector('[role=alertdialog]')?.textContent.includes('¿Eliminar los 2 borradores?')");
+  await run("document.querySelector('[data-slot=alert-dialog-action]').click()");
+  await until("document.querySelector('#draft-count').textContent === 'Este proyecto no tiene borradores pendientes.'");
+  await selectProject('');
+  await until("document.querySelector('#draft-count').textContent === '2 borradores pendientes.'");
+  await selectProject('checkout');
+  const rect = "(()=>{const {x,y,height}=document.querySelector('.shell-header h1').getBoundingClientRect();return {x,y,height}})()";
+  const before = await run(rect);
+  await run("document.querySelector('a[data-page=\"exports.html\"]').click()");
+  await until("document.querySelectorAll('[data-slot=checkbox]').length >= 8");
+  assert.deepEqual(await run(rect), before);
+  const historyURL = await run('location.href');
+  for (const selector of ['.report nav [data-capture]', '.report .thumb']) {
+    await run(`document.querySelector(${JSON.stringify(selector)}).click()`);
+    let preview;
+    for (let i = 0; i < 100 && !preview; i++) {
+      const { targetInfos } = await app.send('Target.getTargets');
+      preview = targetInfos.find(target => target.url.startsWith('blob:chrome-extension://' + id + '/') && target.type === 'page');
+      if (!preview) await wait(40);
+    }
+    assert.ok(preview, 'La captura debe abrir en otra pestaña desde ' + selector);
+    const call = await app.attach(preview.targetId);
+    for (let i = 0; i < 100 && !await evaluate(call, 'document.images[0]?.naturalWidth'); i++) await wait(40);
+    assert.equal(await evaluate(call, 'document.images[0]?.naturalWidth'), 1);
+    assert.equal(await run('location.href'), historyURL);
+    await app.send('Target.closeTarget', { targetId: preview.targetId });
+  }
+  for (const width of [1024, 375]) {
+    await tab.call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+    assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'));
+    const offset = await run(`(() => {
+      const icon = document.querySelector('.shell-project > svg').getBoundingClientRect();
+      const select = document.querySelector('#project-select').getBoundingClientRect();
+      return Math.abs(icon.y + icon.height / 2 - select.y - select.height / 2);
+    })()`);
+    assert.ok(offset < 0.5, 'El icono de carpeta debe estar centrado a ' + width + 'px');
+    const shot = await tab.call('Page.captureScreenshot', {format:'png'});
+    await writeFile(join(temp, 'exportaciones-'+width+'.png'),Buffer.from(shot.data,'base64'));
+  }
+  await tab.call('Emulation.clearDeviceMetricsOverride');
+  await run(`window.q=s=>document.querySelector(s);q('[aria-label="Exportar todos"]').click();
+    q('#export-agent-trigger').focus()`);
+  const selectTypography = await run(`[...document.querySelectorAll('.export-select')].map(control => {
+    const { fontFamily, fontSize, fontWeight, lineHeight, height } = getComputedStyle(control);
+    return { fontFamily, fontSize, fontWeight, lineHeight, height };
+  })`);
+  assert.equal(selectTypography.length, 4);
+  for (const style of selectTypography) assert.deepEqual(style, selectTypography[0]);
+  await tab.call('Input.dispatchKeyEvent', {type:'keyDown', key:'ArrowDown', code:'ArrowDown'});
+  await until("document.querySelectorAll('.agent-option > svg:first-child').length === 4");
+  assert.equal(await run("q('.agent-option:last-child').textContent"), 'ChatGPT');
+  await until("q('.agent-menu').getBoundingClientRect().top > 0");
+  const menuOnTop = await run(`(() => {
+    const layout = q('.export-layout');
+    const field = q('#export-mode');
+    const { left, top, width, height } = field.getBoundingClientRect();
+    // Radix disables pointer events outside the list while it is open.
+    // Include the underlying form temporarily to check its actual stacking order.
+    layout.style.pointerEvents = 'auto';
+    try {
+      const layers = document.elementsFromPoint(left + width / 2, top + height / 2);
+      const menu = layers.findIndex(element => element.closest('.agent-menu'));
+      const control = layers.indexOf(field);
+      return menu >= 0 && control > menu;
+    } finally {
+      layout.style.removeProperty('pointer-events');
+    }
+  })()`);
+  assert.ok(menuOnTop, 'El menú de Agente debe quedar por encima del selector de conversaciones');
+  assert.equal(await run("getComputedStyle(q('.agent-menu')).backgroundColor"),
+    await run("getComputedStyle(q('#export-dialog')).backgroundColor"));
+  const dropdown = await tab.call('Page.captureScreenshot', {format:'png'});
+  await writeFile(join(temp, 'agentes.png'), Buffer.from(dropdown.data, 'base64'));
+  await run("q('.agent-option:nth-child(3)').focus()");
+  await tab.call('Input.dispatchKeyEvent', {type:'keyDown', key:'Enter', code:'Enter'});
+  await until("q('#export-agent').value === 'cowork'");
+  assert.ok(await run("!!q('#export-agent-trigger .export-agent-value > svg:first-child')"));
+  assert.equal(await run("q('[data-export] .export-divider').dataset.orientation"), 'vertical');
+  await run(`
+    window.launched=[];document.addEventListener('click',e=>{const a=e.target.closest('a');if(['cursor:', 'claude:', 'codex:'].includes(a?.protocol)){e.preventDefault();launched.push(a.href)}},true);
+    q('#export-open').click()`);
+  await until('window.launched?.length === 1 || !!document.querySelector("#export-message [data-kind=error]")');
+  assert.ok(await run('launched.length'), await run("q('#export-message').textContent"));
+  const link = new URL(await run('launched[0]'));
+  assert.equal(link.hostname,'cowork');
+  const files = link.searchParams.getAll('file');
+  assert.equal(new Set(files).size, 8);
+  for(const file of files) assert.deepEqual(await readFile(file),png);
+  assert.ok(await run("q('#export-copy-target').parentElement.hidden"));
+  await run(`q('#export-mode').value='separate';q('#export-mode').dispatchEvent(new Event('input'));q('#export-agent').value='cursor';q('#export-agent').dispatchEvent(new Event('change'))`);
+  assert.equal(await run("q('#export-project').options.length"), 1);
+  assert.ok(await run("!q('#export-project-menu').contains(q('.repo-import'))"));
+  await run(`window.writeCursorHistory = async path => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('workspaceStorage',{create:true});
+    const entry = await folder.getDirectoryHandle('reciente',{create:true});
+    const stream = await (await entry.getFileHandle('workspace.json',{create:true})).createWritable();
+    await stream.write(JSON.stringify({folder:path}));
+    await stream.close();
+    return folder;
+  };
+  window.cursorPicks = 0;
+  window.showDirectoryPicker = async () => {
+    cursorPicks++;
+    return writeCursorHistory('file:///mi%20espacio/detectado');
+  };
+  q('.repo-import summary').click()`);
+  await until("!!q('.repo-source-path textarea')");
+  assert.match(await run("q('.repo-source-path textarea').value"), /Cursor.*workspaceStorage$/);
+  await run("q('#import-projects').click()");
+  await until("q('#export-project').options[1]?.text === 'detectado'");
+  assert.equal(await run("q('#export-project').options[1].value"), '/mi espacio/detectado');
+  assert.equal(await run("import('./db.js').then(async db => (await db.getSetting('agent-source:cursor')).name)"), 'workspaceStorage');
+  await run(`(async () => {
+    await writeCursorHistory('file:///mi%20espacio/actualizado');
+    q('#export-close').click();
+    q('[data-export=many]').click();
+  })()`);
+  await until("q('#export-project').options[1]?.text === 'actualizado'");
+  assert.ok(await run("q('#export-project').options.length === 2 && cursorPicks === 1"));
+  await run(`window.chooseRepo = () => {
+    const select = q('#export-project');
+    select.selectedIndex = 1;
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+  };
+  chooseRepo();
+  q('.repo-import').open = false;
+  q('#export-mode').value='separate';
+  q('#export-mode').dispatchEvent(new Event('input'))`);
+  assert.equal(await run("q('#export-project').selectedOptions[0].text"), 'actualizado');
+  assert.equal(await run("q('#export-copy-target').value"),'all');
+  assert.ok(await run(`(() => {
+    const select = q('#export-copy-target');
+    const width = select.getBoundingClientRect().width;
+    select.value = select.options[1].value;
+    const fits = select.getBoundingClientRect().width > width;
+    select.value = 'all';
+    return fits;
+  })()`));
+  await tab.call('Emulation.setDeviceMetricsOverride', {width:1024,height:850,deviceScaleFactor:1,mobile:false});
+  const modal = await tab.call('Page.captureScreenshot', {format:'png'});
+  await writeFile(join(temp,'seleccion.png'),Buffer.from(modal.data,'base64'));
+  await run("q('#export-open').click()");
+  await until("document.querySelector('#export-message').textContent.includes('Apertura solicitada')");
+  const cursorLinks = (await run('launched')).filter(link => link.startsWith('cursor:'));
+  assert.equal(cursorLinks.length, 1);
+  const cursorPrompt = new URL(cursorLinks[0]).searchParams.get('text');
+  const reportIds = prompt => [...prompt.matchAll(/^Reporte ([\w-]+)/gm)].map(match => match[1]);
+  const ids = new Set(reportIds(cursorPrompt));
+  assert.equal(ids.size, 8);
+  assert.match(cursorPrompt, /tarea independiente/);
+  assert.match(cursorPrompt, /confirma la creación y el inicio de las tareas y qué modelo quiere usar/);
+  assert.ok(cursorPrompt.includes('/mi espacio/actualizado'));
+  assert.deepEqual(await run(`(() => {
+    const alert = q('#export-message [data-slot=alert]');
+    return [alert.dataset.kind, !!alert.querySelector('svg'), !!alert.querySelector('[data-slot=alert-description]').textContent,
+      getComputedStyle(alert).animationName];
+  })()`), ['success', true, true, 'feedback-alert-in']);
+  for (const width of [1024, 375]) {
+    await tab.call('Emulation.setDeviceMetricsOverride', {width,height:850,deviceScaleFactor:1,mobile:false});
+    await run("q('#export-dialog').scrollTop = q('#export-dialog').scrollHeight");
+    await wait(200);
+    const screenshot = await tab.call('Page.captureScreenshot', {format:'png'});
+    await writeFile(join(temp,'aviso-'+width+'.png'),Buffer.from(screenshot.data,'base64'));
+  }
+  await run("q('#export-message [data-dismiss-notice]').click()");
+  assert.equal(await run("getComputedStyle(q('#export-message [data-slot=alert]')).animationName"), 'feedback-alert-out');
+  await until("!q('#export-message [data-slot=alert]')");
+  await run(`window.showOpenFilePicker = async options => {
+    if (options.id !== 'agent-source-codex') throw new Error('Selector de agente incorrecto');
+    const root = await navigator.storage.getDirectory();
+    const file = await root.getFileHandle('.codex-global-state.json', { create: true });
+    const stream = await file.createWritable();
+    await stream.write(JSON.stringify({'electron-saved-workspace-roots': ['/proyecto/codex']}));
+    await stream.close();
+    return [file];
+  };
+  q('#export-agent').value='codex';q('#export-agent').dispatchEvent(new Event('change'));
+  q('.repo-import summary').click()`);
+  await until("!!q('.repo-source-path textarea')");
+  assert.match(await run("q('.repo-source-path textarea').value"), /\.codex-global-state\.json$/);
+  const source = await tab.call('Page.captureScreenshot', {format:'png'});
+  await writeFile(join(temp,'importacion-chatgpt.png'),Buffer.from(source.data,'base64'));
+  await run(`Object.defineProperty(navigator.clipboard, 'writeText', {value: async path => { window.copiedSource = path; }});
+    q('[aria-label="Copiar ruta sugerida"]').click()`);
+  assert.equal(await run('window.copiedSource'), await run("q('.repo-source-path textarea').value"));
+  await run("q('#import-projects').click()");
+  await until("q('#export-project').options[1]?.text === 'codex'");
+  assert.equal(await run("import('./db.js').then(async db => (await db.getSetting('agent-source:codex')).kind)"), 'file');
+  await run("chooseRepo()");
+  await run(`Object.defineProperty(navigator, 'userActivation', {configurable: true, value: {isActive: false}});
+    q('#export-open').click()`);
+  await until("q('#export-message').textContent.includes('Apertura solicitada')");
+  const relays = (await app.send('Target.getTargets')).targetInfos.filter(target => target.url.includes('/launch.html#'));
+  assert.equal(relays.length, 1);
+  const codex = await app.attach(relays[0].targetId);
+  for (let i = 0; i < 100 && !await evaluate(codex, 'window.launchRequests?.length'); i++) await wait(40);
+  const requested = await evaluate(codex, 'window.launchRequests');
+  assert.equal(requested.length, 1);
+  const codexLink = new URL(requested[0]);
+  assert.equal(codexLink.protocol, 'codex:');
+  assert.equal(codexLink.searchParams.get('path'), '/proyecto/codex');
+  const codexPrompt = codexLink.searchParams.get('prompt');
+  assert.deepEqual(new Set(reportIds(codexPrompt)), ids);
+  assert.match(codexPrompt, /Esperá la confirmación y la elección del modelo/);
+  await app.send('Target.activateTarget', { targetId: tab.targetId });
+  await run("q('#reset-projects').click()");
+  await until("q('.repo-import').open && !!q('.repo-source-path textarea') && q('#export-project').options.length === 1");
+  assert.equal(await run("q('#export-project').value"), '');
+  assert.equal(await run("import('./db.js').then(db => db.getSetting('agent-source:codex'))"), undefined);
+  await run("q('#export-close').click();q('[data-export=many]').click()");
+  assert.equal(await run("q('#export-project').options.length"), 1);
+  await run("q('#export-agent').value='cursor';q('#export-agent').dispatchEvent(new Event('change'))");
+  await until("q('#export-project').options[1]?.text === 'actualizado'");
+  await run("q('#export-close').click();q('#project-select').value='';q('#project-select').dispatchEvent(new Event('change'))");
+  await until("location.search.includes('new=1') && document.activeElement?.id === 'project-name'");
+  console.log('Chrome verificó importación, actualización, nombres de proyectos, reinicio por agente y exportación a Cowork, Cursor y ChatGPT.');
+  console.log(temp);
+} finally {await app.close();}
