@@ -315,18 +315,18 @@ async function verifyExtension(id, settings) {
   assert.deepEqual(configuredFonts.slice(0, 2), ['loaded', 'loaded']);
   assert.match(configuredFonts[2], /Geist/);
   assert.equal(await evaluate(settings.call, "document.querySelector('#project-select').dataset.slot"), 'native-select');
-  const way = await app.page(origin);
-  await until(() => evaluate(way.call, "!!document.querySelector('a[href=\"/signup\"]')"));
-  const originalPath = await evaluate(way.call, "(history.replaceState(history.state,'',location.pathname+'?prueba=local#referencia'),location.pathname)");
-  const field = await evaluate(way.call, `(()=>{
+  const tab = await app.page(origin);
+  await until(() => evaluate(tab.call, "!!document.querySelector('a[href=\"/signup\"]')"));
+  const originalPath = await evaluate(tab.call, "(history.replaceState(history.state,'',location.pathname+'?prueba=local#referencia'),location.pathname)");
+  const field = await evaluate(tab.call, `(()=>{
     const field=document.querySelector('input[type="email"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'prueba-only@example.invalid');
     field.dispatchEvent(new Event('input',{bubbles:true}));
     return field.getBoundingClientRect().toJSON();
   })()`);
-  const baseImage = (await way.call('Page.captureScreenshot', { format: 'png' })).data;
+  const baseImage = (await tab.call('Page.captureScreenshot', { format: 'png' })).data;
   console.log('Página de prueba', originalPath);
-  let root = await trigger(way, id);
+  let root = await trigger(tab, id);
   assert.ok(find(root, node => node.attributes?.includes('toggle-group-item')));
   const modeIcons = ['Elemento', 'Texto', 'Área libre'].map(label => {
     const icon = find(button(root, label), node => node.localName === 'svg');
@@ -335,43 +335,43 @@ async function verifyExtension(id, settings) {
   });
   assert.equal(new Set(modeIcons).size, 3);
   const card = find(root, node => node.attributes?.includes('Feedback visual') && node.attributes?.includes('card'));
-  const { object: cardObject } = await way.call('DOM.resolveNode', { backendNodeId: card.backendNodeId });
-  const { result: cardStyles } = await way.call('Runtime.callFunctionOn', {
+  const { object: cardObject } = await tab.call('DOM.resolveNode', { backendNodeId: card.backendNodeId });
+  const { result: cardStyles } = await tab.call('Runtime.callFunctionOn', {
     objectId: cardObject.objectId,
     functionDeclaration: "function(){const style=getComputedStyle(this);return [style.borderTopWidth,style.boxShadow];}",
     returnByValue: true,
   });
   assert.equal(cardStyles.value[0], '1px');
   assert.notEqual(cardStyles.value[1], 'none');
-  assert.equal(await evaluate(way.call, "Array.from(document.fonts).some(font=>font.family==='Feedback Geist' && font.status==='loaded')"), true);
-  await writeFile(join(output, 'panel.png'), Buffer.from((await way.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+  assert.equal(await evaluate(tab.call, "Array.from(document.fonts).some(font=>font.family==='Feedback Geist' && font.status==='loaded')"), true);
+  await writeFile(join(output, 'panel.png'), Buffer.from((await tab.call('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   const grip = node => node.attributes?.some(attribute => attribute.split(' ').includes('grip'));
   const config = node => node.localName === 'button' && node.attributes?.includes('Abrir configuración');
-  const position = await coords(way, find(root, grip));
-  await drag(way, position, [position[0] - 520, position[1] + 140]);
-  const newPosition = await coords(way, find(await shadow(way), grip));
+  const position = await coords(tab, find(root, grip));
+  await drag(tab, position, [position[0] - 520, position[1] + 140]);
+  const newPosition = await coords(tab, find(await shadow(tab), grip));
   assert.ok(newPosition[0] < position[0] - 500 && newPosition[1] > position[1] + 125);
-  await drag(way, newPosition, position);
-  await click(way, ...await coords(way, find(await shadow(way), config)));
+  await drag(tab, newPosition, position);
+  await click(tab, ...await coords(tab, find(await shadow(tab), config)));
   const optionsTarget = await until(async () => (await app.send('Target.getTargets')).targetInfos
     .find(target => target.type === 'page' && target.url.startsWith('chrome-extension://' + id + '/options.html?web=')));
   const siteSettings = { targetId: optionsTarget.targetId, call: await app.attach(optionsTarget.targetId) };
   assert.equal(new URL(optionsTarget.url).searchParams.get('web'), origin);
   await until(() => evaluate(siteSettings.call, `document.querySelector('#project-webs')?.value === ${JSON.stringify(origin)}`));
-  await app.send('Target.activateTarget', { targetId: way.targetId });
+  await app.send('Target.activateTarget', { targetId: tab.targetId });
   console.log('Panel arrastrado y engranaje abierto con la web activa');
-  const candidate = await evaluate(way.call, `document.querySelector('a[href="/signup"]').getBoundingClientRect().toJSON()`);
+  const candidate = await evaluate(tab.call, `document.querySelector('a[href="/signup"]').getBoundingClientRect().toJSON()`);
   const x = candidate.x + candidate.width / 2;
   const y = candidate.y + candidate.height / 2;
-  await way.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await tab.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   root = await until(async () => {
-    const current = await shadow(way);
+    const current = await shadow(tab);
     return find(current, node => node.attributes?.includes('mark hover')) && current;
   });
   assert.ok(root);
-  await click(way, x, y);
+  await click(tab, x, y);
   const firstResult = await until(async () => {
-    const current = await shadow(way);
+    const current = await shadow(tab);
     const words = nodeText(current);
     return words.includes('Nuevo reporte') || words.includes('Volvé a marcar') ? words : null;
   });
@@ -379,7 +379,7 @@ async function verifyExtension(id, settings) {
   const [first] = await optionsData(settings);
   assert.equal(first.details.selection.kind, 'dom');
   assert.equal(first.details.url, origin + '/login');
-  assert.equal(await evaluate(way.call, 'location.pathname'), originalPath);
+  assert.equal(await evaluate(tab.call, 'location.pathname'), originalPath);
   await saveEvidence(settings, first.id, 'dom');
   const domCheck = await pixelEvidence(settings, first.id, baseImage, field);
   assert.ok(domCheck.colors.every(rect => rect.count >= rect.width * 0.65));
@@ -387,15 +387,15 @@ async function verifyExtension(id, settings) {
   assert.equal(first.details.privacy.maskedFormAreas, 1);
   assert.ok(domCheck.comparison.changed / domCheck.comparison.total < 0.015);
   console.log('PNG DOM sin editor y campo oculto', domCheck);
-  await way.call('Input.insertText', { text: 'Comprobación local' });
-  root = await shadow(way);
-  await click(way, ...await coords(way, find(root, n => n.localName === 'button' && nodeText(n) === 'Guardar reporte')));
-  await until(async () => nodeText(await shadow(way)).includes('El borrador sigue disponible.'));
+  await tab.call('Input.insertText', { text: 'Comprobación local' });
+  root = await shadow(tab);
+  await click(tab, ...await coords(tab, find(root, n => n.localName === 'button' && nodeText(n) === 'Guardar reporte')));
+  await until(async () => nodeText(await shadow(tab)).includes('El borrador sigue disponible.'));
   assert.equal((await optionsData(settings))[0].comment, 'Comprobación local');
   console.log('Borrador conservado al guardar sin destino');
-  root = await closeEditor(way);
-  await click(way, ...await coords(way, find(root, n => n.localName === 'button' && nodeText(n) === 'Texto')));
-  const textPositions = await evaluate(way.call, `(()=>{
+  root = await closeEditor(tab);
+  await click(tab, ...await coords(tab, find(root, n => n.localName === 'button' && nodeText(n) === 'Texto')));
+  const textPositions = await evaluate(tab.call, `(()=>{
     const candidates=[...document.querySelectorAll('p,h1,h2,h3')].flatMap(element=>[...element.childNodes].filter(n=>n.nodeType===3&&n.length>7).map(n=>({element,n})));
     const hits=candidates.flatMap(({element,n})=>{const r=document.createRange();r.setStart(n,0);r.setEnd(n,n.length);const rects=[...r.getClientRects()];return rects.length ? [{text:n.data,start:rects[0].toJSON(),end:rects.at(-1).toJSON()}] : [];}).filter(({start,end})=>start.left>0&&start.top>0&&end.bottom<innerHeight&&start.right<innerWidth-310);
     const one=hits.find(({start,end})=>start.top<end.top);
@@ -404,10 +404,10 @@ async function verifyExtension(id, settings) {
   })()`);
   const start = [textPositions.start.left + 3, (textPositions.start.top + textPositions.start.bottom) / 2];
   const end = [textPositions.end.right - 3, (textPositions.end.top + textPositions.end.bottom) / 2];
-  await way.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: start[0], y: start[1], button: 'left', buttons: 1, clickCount: 1 });
-  await way.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: end[0], y: end[1], button: 'left', buttons: 1 });
-  await way.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: end[0], y: end[1], button: 'left', clickCount: 1 });
-  await until(async () => nodeText(await shadow(way)).includes('Nuevo reporte'));
+  await tab.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: start[0], y: start[1], button: 'left', buttons: 1, clickCount: 1 });
+  await tab.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: end[0], y: end[1], button: 'left', buttons: 1 });
+  await tab.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: end[0], y: end[1], button: 'left', clickCount: 1 });
+  await until(async () => nodeText(await shadow(tab)).includes('Nuevo reporte'));
   const second = (await optionsData(settings)).find(draft => draft.details.selection.kind === 'text');
   assert.ok(second?.details.selection.rects.length > 1);
   await saveEvidence(settings, second.id, 'text');
@@ -415,15 +415,15 @@ async function verifyExtension(id, settings) {
   assert.ok(textCheck.colors.every(rect => rect.count >= rect.width * 0.65));
   console.log('PNG multilínea', textCheck);
 
-  root = await closeEditor(way);
+  root = await closeEditor(tab);
   const textMode = button(root, 'Texto').attributes;
   assert.equal(textMode[textMode.indexOf('data-state') + 1], 'on');
-  await click(way, ...await coords(way, button(root, 'Elemento')));
+  await click(tab, ...await coords(tab, button(root, 'Elemento')));
   await evaluate(settings.call, "(async()=>{ const [tab]=await chrome.tabs.query({active:true,currentWindow:true}); await chrome.tabs.setZoom(tab.id,1.25);})()");
-  await until(() => evaluate(way.call, "devicePixelRatio === 1.25"));
-  const scroll = await evaluate(way.call,"(window.scrollTo(0,260), new Promise(resolve=>requestAnimationFrame(()=>resolve(scrollY))))");
+  await until(() => evaluate(tab.call, "devicePixelRatio === 1.25"));
+  const scroll = await evaluate(tab.call,"(window.scrollTo(0,260), new Promise(resolve=>requestAnimationFrame(()=>resolve(scrollY))))");
   assert.ok(scroll > 0);
-  const afterScroll = await evaluate(way.call, `(()=>{
+  const afterScroll = await evaluate(tab.call, `(()=>{
     for(const el of document.querySelectorAll('h1,h2,h3,label,p,a[href]')){
       const r=el.getBoundingClientRect();
       if(r.width>40&&r.height>10&&r.top>50&&r.bottom<innerHeight-35&&r.left>15&&r.left<innerWidth-380)
@@ -432,23 +432,23 @@ async function verifyExtension(id, settings) {
     return null;
   })()`);
   assert.ok(afterScroll);
-  await click(way, afterScroll.x, afterScroll.y);
-  await until(async () => nodeText(await shadow(way)).includes('Nuevo reporte'));
+  await click(tab, afterScroll.x, afterScroll.y);
+  await until(async () => nodeText(await shadow(tab)).includes('Nuevo reporte'));
   const zoomed = (await optionsData(settings)).find(draft => draft.details.scale.browserZoom === 1.25);
   assert.ok(zoomed?.details.viewport.scrollY >= scroll);
   const zoomCheck = await pixelEvidence(settings, zoomed.id);
   assert.ok(zoomCheck.colors.every(rect => rect.count >= rect.width * 0.65));
   await saveEvidence(settings, zoomed.id, 'zoom-scroll');
   console.log('PNG a 125% después de scroll', zoomed.details.viewport, zoomCheck);
-  root = await closeEditor(way);
-  await click(way, ...await coords(way, button(root, 'Área libre')));
-  await drag(way, [235, 210], [70, 105]);
-  await until(async () => nodeText(await shadow(way)).includes('Nuevo reporte'));
+  root = await closeEditor(tab);
+  await click(tab, ...await coords(tab, button(root, 'Área libre')));
+  await drag(tab, [235, 210], [70, 105]);
+  await until(async () => nodeText(await shadow(tab)).includes('Nuevo reporte'));
   const discarded = (await optionsData(settings)).find(draft => draft.details.selection.kind === 'area');
-  await way.call('Input.insertText', { text: 'Borrador a descartar' });
-  await click(way, ...await coords(way, button(await shadow(way), 'Descartar')));
+  await tab.call('Input.insertText', { text: 'Borrador a descartar' });
+  await click(tab, ...await coords(tab, button(await shadow(tab), 'Descartar')));
   const restored = await until(async () => {
-    const current = await shadow(way);
+    const current = await shadow(tab);
     return nodeText(current).includes('Marcar página') && current;
   });
   const restoredMode = button(restored, 'Área libre').attributes;
@@ -456,13 +456,13 @@ async function verifyExtension(id, settings) {
   assert.ok(!find(restored, node => node.attributes?.includes('mark')));
   assert.ok(!(await optionsData(settings)).some(draft => draft.id === discarded.id));
 
-  await drag(way, [235, 210], [70, 105]);
-  await until(async () => nodeText(await shadow(way)).includes('Nuevo reporte'));
+  await drag(tab, [235, 210], [70, 105]);
+  await until(async () => nodeText(await shadow(tab)).includes('Nuevo reporte'));
   const area = (await optionsData(settings)).find(draft => draft.details.selection.kind === 'area');
   assert.equal(area.comment, '');
-  const commentField = find(await shadow(way), node => node.localName === 'textarea');
-  const { object } = await way.call('DOM.resolveNode', { backendNodeId: commentField.backendNodeId });
-  const { result: newComment } = await way.call('Runtime.callFunctionOn', {
+  const commentField = find(await shadow(tab), node => node.localName === 'textarea');
+  const { object } = await tab.call('DOM.resolveNode', { backendNodeId: commentField.backendNodeId });
+  const { result: newComment } = await tab.call('Runtime.callFunctionOn', {
     objectId: object.objectId, functionDeclaration: 'function(){return this.value;}', returnByValue: true,
   });
   assert.equal(newComment.value, '');
@@ -474,27 +474,27 @@ async function verifyExtension(id, settings) {
   assert.ok(areaCheck.colors[0].count >= areaCheck.colors[0].width * 0.65);
   await saveEvidence(settings, area.id, 'area');
   await until(async () => {
-    const canvas = find(await shadow(way), node => node.localName === 'canvas');
+    const canvas = find(await shadow(tab), node => node.localName === 'canvas');
     return canvas.attributes?.includes('640');
   });
-  const beforeText = find(await shadow(way), node => node.localName === 'canvas').attributes;
-  await way.call('Input.insertText', { text: 'Vista previa del comentario' });
+  const beforeText = find(await shadow(tab), node => node.localName === 'canvas').attributes;
+  await tab.call('Input.insertText', { text: 'Vista previa del comentario' });
   await until(async () => {
-    const canvas = find(await shadow(way), node => node.localName === 'canvas');
+    const canvas = find(await shadow(tab), node => node.localName === 'canvas');
     return canvas.attributes.some((value, i) => i > 0 && canvas.attributes[i - 1] === 'height' &&
       Number(value) > Number(beforeText[beforeText.indexOf('height') + 1]));
   });
-  root = await closeEditor(way);
+  root = await closeEditor(tab);
   assert.equal((await optionsData(settings)).find(draft => draft.id === area.id).comment, 'Vista previa del comentario');
   const areaMode = button(root, 'Área libre').attributes;
   assert.equal(areaMode[areaMode.indexOf('data-state') + 1], 'on');
-  await click(way, ...await coords(way, find(root, node => node.attributes?.includes('panel-close'))));
-  assert.equal(await shadow(way), undefined);
+  await click(tab, ...await coords(tab, find(root, node => node.attributes?.includes('panel-close'))));
+  assert.equal(await shadow(tab), undefined);
   console.log('Cerrar el reporte conservó el borrador y devolvió al selector en el mismo modo');
   console.log('Área libre con contorno y vista previa del comentario', area.details.selection.rects[0]);
 
   const other = await app.page('about:blank');
-  root = await trigger(way, id);
+  root = await trigger(tab, id);
   const workerTarget = (await app.send('Target.getTargets')).targetInfos.find(info=>info.type==='service_worker'&&info.url.endsWith('/worker.js'));
   const worker = await app.attach(workerTarget.targetId);
   assert.equal(await evaluate(worker, "Boolean(globalThis.fonts && [...fonts].some(font=>font.family==='Geist' && font.status==='loaded'))"), true);
@@ -505,12 +505,12 @@ async function verifyExtension(id, settings) {
   let paused;
   const listener = event => { if(event.method==='Debugger.paused') paused = event; };
   app.listeners.add(listener);
-  const clickTask = click(way, afterScroll.x, afterScroll.y);
+  const clickTask = click(tab, afterScroll.x, afterScroll.y);
   await until(() => paused);
   await app.send('Target.activateTarget', { targetId: other.targetId });
   await worker('Debugger.resume');
   await clickTask;
-  await until(async()=>nodeText(await shadow(way)).includes('Volvé a marcar'));
+  await until(async()=>nodeText(await shadow(tab)).includes('Volvé a marcar'));
   assert.equal((await optionsData(settings)).length, 4);
   console.log('Captura descartada al cambiar de pestaña durante la solicitud');
 
