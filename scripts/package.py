@@ -22,7 +22,7 @@ def package(output=None):
     version = json.loads((extension / 'manifest.json').read_text())['version']
     output = output or ROOT / 'dist' / f'plumon-{version}.zip'
     output.parent.mkdir(parents=True, exist_ok=True)
-    files = [ROOT / 'README.md', ROOT / 'PRUEBAS.md']
+    files = [ROOT / 'README.md', *sorted((ROOT / 'docs' / 'imagenes').glob('*.png'))]
     files += [p for directory in ('extension', 'native') for p in (ROOT / directory).rglob('*')
               if p.is_file() and '__pycache__' not in p.parts and p.name != '.DS_Store']
     with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:

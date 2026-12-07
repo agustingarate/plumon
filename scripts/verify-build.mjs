@@ -15,7 +15,7 @@ function run(command, args, cwd) {
 }
 try {
   // Explicit source roots include new files without requiring a commit or staging.
-  for (const path of ['ui', 'extension', 'native', 'tests', 'scripts', 'package.json', 'package-lock.json', 'tsconfig.json', 'components.json', '.gitignore', 'README.md', 'PRUEBAS.md']) {
+  for (const path of ['ui', 'extension', 'native', 'tests', 'scripts', 'package.json', 'package-lock.json', 'tsconfig.json', 'components.json', '.gitignore', 'README.md', 'docs/imagenes']) {
     await cp(join(project, path), join(clean, path), { recursive: true, filter: source => !source.includes('__pycache__') });
   }
   run('npm', ['ci', '--offline'], clean);
