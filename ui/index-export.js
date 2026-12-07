@@ -1,4 +1,5 @@
 import { mountAgentMenu, mountProjectControls, mountSelection } from './export-fields.jsx';
+import { classificationInputs } from '../extension/classification.js';
 import { notice } from '../extension/feedback.js';
 import { agents, agentLink, exportPrompt, localPath, manifestPrompt } from './export-agents.js';
 import { absolutePath, getProjectSource, readProjectSource } from './agent-projects.js';
@@ -13,17 +14,48 @@ export function setupExport(host = {}) {
     return fold([row.querySelector('.detail').textContent, session.dataset.title, row.dataset.id,
       row.querySelector('time').dateTime.replace('T', ' '), session.dataset.startedAt?.replace('T', ' ')].join(' '));
   });
+  const bulk = document.querySelector('[data-export=many]');
+  const bulkTitle = bulk?.title;
+  function setupFilters(container) {
+    const inputs = classificationInputs(container);
+    for (const input of inputs) {
+      const key = input.dataset.classification;
+      const values = new Set(host.choices?.[key] || []);
+      for (const row of rows) {
+        const value = row.dataset[key.toLowerCase()];
+        if (value) values.add(value);
+      }
+      input.replaceChildren(new Option('Cualquier valor', ''), new Option('Sin asignar', '='),
+        ...Array.from(values, value => new Option(value, '=' + value)));
+    }
+    return {
+      inputs,
+      matches: row => inputs.every(input => !input.value ||
+        input.value === '=' + (row.dataset[input.dataset.classification.toLowerCase()] || '')),
+    };
+  }
+  const listFilters = setupFilters(document.getElementById('report-filters'));
+  const exportFilters = setupFilters(document.getElementById('export-filters'));
+  let searchMatches = new Set();
   function filter() {
     const terms = fold(search.value.trim()).split(/\s+/).filter(Boolean);
+    searchMatches = new Set(rows.filter((row, index) => terms.every(term => rowText[index].includes(term))));
     let count = 0;
-    for (const [index, row] of rows.entries()) {
-      row.hidden = !terms.every(term => rowText[index].includes(term));
+    for (const row of rows) {
+      row.hidden = !searchMatches.has(row) || !listFilters.matches(row);
       if (!row.hidden) count++;
     }
     for (const session of sessions) session.hidden = !session.querySelector('.report:not([hidden])');
+    if (bulk) {
+      const label = count === rows.length ? 'Exportar todos' : 'Exportar resultados';
+      bulk.setAttribute('aria-label', label);
+      bulk.title = bulkTitle.replace('Exportar todos', label);
+      bulk.disabled = count === 0;
+    }
     document.getElementById('count').textContent = count ? count + (count === 1 ? ' reporte' : ' reportes') :
       rows.length ? 'No hay coincidencias.' : 'Todavía no hay reportes.';
   }
+  for (const input of listFilters.inputs) input.addEventListener('change', filter);
   search.addEventListener('input', filter);
   filter();
 
@@ -68,8 +100,12 @@ export function setupExport(host = {}) {
     }
     groups.push(group);
   }
+  let chosen = new Set();
   const selectReports = mountSelection(list, groups, document.querySelector('#session-meta') ? 'Toda la sesión' : 'Todo el proyecto',
-    items => { selected = items; resetProgress(); }, host.observePreview);
+    (items, ids) => { selected = items; chosen = ids; resetProgress(); }, host.observePreview);
+  let inScope = () => true;
+  const included = item => inScope(item) && exportFilters.matches(item.row);
+  for (const input of exportFilters.inputs) input.addEventListener('change', () => selectReports(chosen, included));
   const showProjectControls = mountProjectControls(byId('project-menu'), byId('project-import'), path => {
     preferredRepository = path;
     projectChoices();
@@ -177,7 +213,12 @@ export function setupExport(host = {}) {
   byId('close').onclick = () => dialog.close();
   function show(trigger, ids) {
     const single = trigger.closest('.report');
-    selectReports(ids || new Set((single ? records.filter(item => item.row === single) : records).map(item => item.id)));
+    for (const [i, input] of exportFilters.inputs.entries()) {
+      input.value = single || ids ? '' : listFilters.inputs[i].value;
+    }
+    inScope = single ? item => item.row === single : ids ? () => true : item => searchMatches.has(item.row);
+    selectReports(ids || new Set(records.map(item => item.id)), included);
+    byId('filters').hidden = Boolean(single);
     list.hidden = Boolean(single);
     byId('summary').hidden = !single;
     byId('summary').querySelector('blockquote').textContent = single?.querySelector('.comment').textContent || '';

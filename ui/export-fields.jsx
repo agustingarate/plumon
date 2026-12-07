@@ -57,8 +57,10 @@ export function mountAgentMenu(container, select) {
 
 export function mountSelection(container, groups, scope, onChange, observePreview) {
   const root = createRoot(container);
-  const records = groups.flatMap(group => group.records);
-  function render(chosen) {
+  function render(chosen, include = () => true) {
+    const visible = groups.map(group => ({ ...group, records: group.records.filter(include) })).filter(group => group.records.length);
+    const records = visible.flatMap(group => group.records);
+    const scopeLabel = records.length === groups.reduce((total, group) => total + group.records.length, 0) ? scope : 'Todos los resultados';
     const state = items => {
       const n = items.filter(item => chosen.has(item.id)).length;
       return n === items.length && n > 0 ? true : n ? 'indeterminate' : false;
@@ -67,20 +69,20 @@ export function mountSelection(container, groups, scope, onChange, observePrevie
       const next = new Set(chosen);
       const remove = state(items) === true;
       for (const item of items) remove ? next.delete(item.id) : next.add(item.id);
-      render(next);
+      render(next, include);
     };
     const field = (items, label, children) => <label>
       <Checkbox aria-label={label} checked={state(items)} onCheckedChange={() => toggle(items)} />{children}
     </label>;
     flushSync(() => root.render(<>
-      {field(records, scope, scope)}
-      {groups.map(group => <fieldset key={group.key}><legend>{field(group.records, group.title, group.title)}</legend>
+      {records.length ? field(records, scopeLabel, scopeLabel) : <p>No hay reportes que coincidan con los filtros.</p>}
+      {visible.map(group => <fieldset key={group.key}><legend>{field(group.records, group.title, group.title)}</legend>
         {group.records.map(item => <div key={item.id}>{field([item], item.comment, <>
           <img ref={observePreview} alt="" loading="lazy" src={item.image || undefined} data-preview={item.id} /><span className="export-selection-comment">{item.comment}</span>
         </>)}</div>)}
       </fieldset>)}
     </>));
-    onChange(records.filter(item => chosen.has(item.id)));
+    onChange(records.filter(item => chosen.has(item.id)), chosen);
   }
   return render;
 }

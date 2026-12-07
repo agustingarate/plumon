@@ -16,6 +16,11 @@ const reports = ['Botón pequeño', 'Texto cortado', 'Área incorrecta', 'Anteri
   const directory = 'sesion-' + (index < 2 ? 1 : 2);
   const date = { iso: '2026-11-24T12:00:00Z' };
   return {
+    classification: [
+      { source: 'Desarrollo', priority: 'Alta', issueType: 'Quality review' },
+      { source: 'Diseño (Figma)', priority: 'Alta', issueType: 'Change request' },
+      { source: 'Desarrollo', priority: 'Baja', issueType: 'Change request' },
+    ][index],
     id, comment, date, url: 'https://ejemplo.test/pago', selection: { kind: 'dom' },
     project: { id: 'proyecto', name: 'Proyecto' },
     session: index < 3 ? { id, directory, startedAt: date } : null,
@@ -36,6 +41,24 @@ try {
   const tab = await app.page(pathToFileURL(index).href);
   const run = expression => evaluate(tab.call, expression, { userGesture: true });
   for (let i = 0; i < 100 && !await run('document.readyState === "complete" && !!document.querySelector("#export-list fieldset")'); i++) await wait(40);
+  await run(`window.chooseFilter = (id, value) => {
+    const input = document.getElementById(id);
+    input.value = value;
+    input.dispatchEvent(new Event('change'));
+  };
+  chooseFilter('filter-source', '=Desarrollo');
+  chooseFilter('filter-priority', '=Alta');
+  chooseFilter('filter-issueType', '=Quality review');`);
+  assert.equal(await run("document.querySelector('#count').textContent"), '1 reporte');
+  await run("document.querySelector('[data-export=many]').click()");
+  assert.equal(await run("document.querySelector('#export-count').textContent"), '1 reporte seleccionado');
+  await run("chooseFilter('export-priority', '=Baja')");
+  assert.equal(await run("document.querySelector('#export-open').disabled"), true);
+  await run("chooseFilter('export-issueType', '=Change request')");
+  assert.equal(await run("document.querySelector('#export-list .export-selection-comment').textContent"), 'Área incorrecta');
+  await run("document.querySelector('#export-close').click(); chooseFilter('filter-source', ''); chooseFilter('filter-priority', ''); chooseFilter('filter-issueType', '=')");
+  assert.equal(await run("document.querySelector('.report:not([hidden]) .comment').textContent"), 'Anterior');
+  await run("chooseFilter('filter-issueType', '')");
   const firstCapture = pathToFileURL(join(output, reports[0].relativePath, 'captura.png')).href;
   for (const selector of ['.report .thumb', '.report nav [data-capture]']) {
     await run(`document.querySelector(${JSON.stringify(selector)}).click()`);

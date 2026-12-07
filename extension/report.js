@@ -204,6 +204,9 @@ p{margin:.3rem 0;overflow-wrap:anywhere}.count,.history-meta,.url,.quote{color:v
 #export-dialog::backdrop{background:rgb(0 0 0 / .45)}
 .export-layout{display:grid;gap:1rem;padding:1.25rem}.export-heading,.export-actions{display:flex;justify-content:space-between;gap:.6rem;align-items:center;flex-wrap:wrap}
 .export-heading h2{font-size:1.2rem;font-weight:600}.export-actions{justify-content:flex-end}
+.classification-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr));gap:.65rem}
+.classification-fields [data-slot=native-select-wrapper]{width:100%}
+#report-filters{width:min(100%,40rem)}
 #export-list{max-height:30dvh;overflow:auto;padding:.65rem;border:1px solid var(--border);border-radius:.5rem}
 #export-list label{display:flex;align-items:center;gap:.65rem;padding:.35rem;overflow-wrap:anywhere;cursor:pointer;font-size:.8125rem;line-height:1.35}
 #export-list [data-slot=checkbox]{flex:none}#export-list fieldset{min-width:0;margin-top:.65rem;border-top:1px solid var(--border)}

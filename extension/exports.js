@@ -1,6 +1,7 @@
 import { allowExportFiles, downloadExport } from './export-files.js';
 import { notice } from './feedback.js';
 import { mountExports } from './options-view.js';
+import { projectChoices } from './classification.js';
 import { listProjects } from './projects.js';
 import { agentOperation, isNative, queryFolderPermission, requestFolderPermission, withDestination } from './destination.js';
 import { historyParts, pageCapture, projectReports } from './report.js';
@@ -75,6 +76,7 @@ async function load(project) {
   const exported = new Map();
   setupExport({
     selection: request,
+    choices: projectChoices(project),
     observePreview: image => { if (image) observer.observe(image); },
     usesDownloads: !root,
     async prepare(items) {

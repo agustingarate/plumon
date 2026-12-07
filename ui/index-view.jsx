@@ -8,16 +8,20 @@ import { Input } from './components/input';
 import { Separator } from './components/separator';
 import { noticeMarkup } from './feedback-view';
 import { agentIcons, FigmaMark } from './agent-icons';
+import { ClassificationFields } from './classification-fields';
 import { StatusChip, statusIcons } from './status-chip';
 import { agents } from './export-agents';
 
 const search = renderToStaticMarkup(
+  <>
   <FieldGroup className="index-search">
     <Field className="gap-2">
       <FieldLabel htmlFor="search">Buscar reportes</FieldLabel>
       <Input id="search" type="search" autoComplete="off" placeholder="Comentario, web, sesión o ID" />
     </Field>
   </FieldGroup>
+  <div id="report-filters"><ClassificationFields prefix="filter" /></div>
+  </>
 );
 const link = renderToStaticMarkup(
   <Button asChild variant="outline" size="sm">
@@ -56,6 +60,7 @@ const exportDialog = renderToStaticMarkup(
       <div className="export-heading"><h2 id="export-title">Exportar reportes</h2>
         <Button id="export-close" variant="ghost" size="sm">Cerrar</Button></div>
       <figure id="export-summary" className="export-comment" hidden><figcaption>Comentario del reporte</figcaption><blockquote /></figure>
+      <div id="export-filters"><ClassificationFields prefix="export" /></div>
       <div id="export-list" aria-label="Reportes para exportar"></div>
       <FieldGroup className="export-fields">
         <Field>
