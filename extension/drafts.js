@@ -1,11 +1,116 @@
 import { notice } from './feedback.js';
-import { mountDraftControls } from './options-view.js';
-import { getDraft, WRITE_PERMISSION } from './db.js';
+import { mountDraftControls, mountDraftRow } from './options-view.js';
+import { getDraft, listDrafts, WRITE_PERMISSION } from './db.js';
 import { COMMENT_LIMIT } from './report.js';
 import { isNative, queryFolderPermission, requestFolderPermission } from './destination.js';
+import { forWeb } from './projects.js';
 
-export function draftEditor({ row, send, isDeleting, setCleanup, updateDraftCount, updateDraftActions, draftNotice, refreshProjects }) {
-  const { item, draft } = row;
+let showDeleteDialog;
+let refreshProjects;
+let draftCount;
+let draftList;
+let draftNotice;
+let deleteDrafts;
+let projects = [];
+let selectedId = '';
+let deletingDrafts = false;
+const draftRows = new Map();
+
+async function send(type, fields) {
+  const result = await chrome.runtime.sendMessage({ channel: 'feedback-visual', type, ...fields });
+  if (!result?.ok) throw new Error(result?.error || 'La operación quedó pendiente. Probá de nuevo.');
+  return result;
+}
+
+function visibleDrafts() {
+  return [...draftRows.values()].filter(row => !row.item.hidden);
+}
+
+function updateDraftCount() {
+  for (const row of draftRows.values()) showDraftProject(row);
+  const total = visibleDrafts().length;
+  draftCount.textContent = total ? total + (total === 1 ? ' borrador pendiente.' : ' borradores pendientes.') :
+    selectedId ? 'Este proyecto no tiene borradores pendientes.' : 'No hay borradores pendientes.';
+  updateDraftActions();
+}
+
+function updateDraftActions() {
+  const rows = visibleDrafts();
+  deleteDrafts.disabled = deletingDrafts || !rows.length || rows.some(row => row.saving);
+  for (const row of draftRows.values()) row.discard.disabled = deletingDrafts || row.saving;
+}
+
+function showDraftProject(row) {
+  const project = row.draft.placement?.project ?? forWeb(projects, new URL(row.draft.details.url).origin);
+  row.item.hidden = Boolean(selectedId && project?.id !== selectedId);
+  row.project.textContent = project ? 'Proyecto · ' + project.name : 'Sin proyecto asignado';
+}
+
+function requestDraftDeletion(rows, trigger) {
+  if (!rows.length || trigger.disabled) return;
+  showDeleteDialog({
+    ids: rows.map(row => row.draft.id),
+    hasPending: rows.some(row => row.draft.destination),
+    trigger,
+  });
+}
+
+export async function deleteSelectedDrafts(ids) {
+  if (deletingDrafts) return;
+  deletingDrafts = true;
+  updateDraftActions();
+  notice(draftNotice, '');
+  try {
+    let deleted = 0;
+    let failure;
+    for (const id of ids) {
+      try {
+        await send('discard', { id });
+        draftRows.get(id)?.remove();
+        deleted++;
+      } catch (error) {
+        failure ??= error;
+      }
+    }
+    const confirmation = deleted ? (deleted === 1 ? 'Se eliminó 1 borrador.' : 'Se eliminaron ' + deleted + ' borradores.') : '';
+    if (failure) {
+      notice(draftNotice, 'No se pudieron eliminar todos los borradores', {
+        kind: 'error', description: [confirmation, failure.message].filter(Boolean).join(' '),
+      });
+    } else if (deleted) {
+      notice(draftNotice, confirmation, { kind: 'success' });
+    }
+  } finally {
+    deletingDrafts = false;
+    updateDraftCount();
+  }
+}
+
+function renderDraft(draft) {
+  const item = document.createElement('li');
+  item.className = 'draft';
+  const unmountRow = mountDraftRow(item, draft);
+  const details = item.querySelector('details');
+  let cleanupEditor = () => {};
+  const row = {
+    item,
+    draft,
+    discard: item.querySelector('[data-action="discard"]'),
+    project: item.querySelector('[data-draft-project]'),
+    saving: false,
+    remove() {
+      cleanupEditor();
+      unmountRow();
+      item.remove();
+      draftRows.delete(draft.id);
+      updateDraftCount();
+    },
+  };
+  draftRows.set(draft.id, row);
+  showDraftProject(row);
+  row.discard.addEventListener('click', () => requestDraftDeletion([row], row.discard));
+  details.addEventListener('toggle', populate, { once: true });
+
   function populate() {
     const controls = item.querySelector('[data-draft-editor]');
     const preview = URL.createObjectURL(draft.png);
@@ -28,15 +133,15 @@ export function draftEditor({ row, send, isDeleting, setCleanup, updateDraftCoun
       void queryFolderPermission(draft.destination, WRITE_PERMISSION).then(permission => {
         grant.hidden = permission === 'granted';
         grant.disabled = false;
-      }).catch(() => { grant.disabled = false; });
+      });
     }
     let previewTimer;
     let previewRevision = 0;
-    setCleanup(() => {
+    cleanupEditor = () => {
       clearTimeout(previewTimer);
       URL.revokeObjectURL(preview);
       unmount();
-    });
+    };
     function updatePreview() {
       const revision = ++previewRevision;
       clearTimeout(previewTimer);
@@ -54,7 +159,7 @@ export function draftEditor({ row, send, isDeleting, setCleanup, updateDraftCoun
       updatePreview();
     });
     save.addEventListener('click', async () => {
-      if (row.saving || isDeleting()) return;
+      if (row.saving || deletingDrafts) return;
       clearTimeout(previewTimer);
       row.saving = true;
       updateDraftActions();
@@ -100,5 +205,29 @@ export function draftEditor({ row, send, isDeleting, setCleanup, updateDraftCoun
       }
     });
   }
-  return populate;
+  return item;
+}
+
+
+export function configureDraftList(onDelete, refresh) {
+  showDeleteDialog = onDelete;
+  refreshProjects = refresh;
+  draftCount = document.querySelector('#draft-count');
+  draftList = document.querySelector('#drafts');
+  draftNotice = document.querySelector('#draft-notice');
+  deleteDrafts = document.querySelector('#delete-drafts');
+  deleteDrafts.addEventListener('click', () => requestDraftDeletion(visibleDrafts(), deleteDrafts));
+}
+
+export function setDraftProject(availableProjects, projectId) {
+  projects = availableProjects;
+  selectedId = projectId;
+  updateDraftCount();
+}
+
+export async function loadDraftList() {
+  const drafts = await listDrafts();
+  drafts.sort((a, b) => Date.parse(b.details.date.iso) - Date.parse(a.details.date.iso));
+  draftList.replaceChildren(...drafts.map(renderDraft));
+  updateDraftCount();
 }

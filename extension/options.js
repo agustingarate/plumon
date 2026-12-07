@@ -1,12 +1,12 @@
 import { notice } from './feedback.js';
-import { mountOptions, mountDraftRow } from './options-view.js';
-import { draftEditor } from './drafts.js';
-import { getLegacyDestination, listDrafts, withFolderLock, WRITE_PERMISSION } from './db.js';
+import { mountOptions } from './options-view.js';
+import { configureDraftList, deleteSelectedDrafts, loadDraftList, setDraftProject } from './drafts.js';
+import { getLegacyDestination, withFolderLock, WRITE_PERMISSION } from './db.js';
 import { assertIndexTarget, rebuildIndex } from './report.js';
 import { isNative, openNativeFolder, queryFolderPermission, requestFolderPermission, withDestination } from './destination.js';
 import { closeSession, forWeb, listProjects, projectFields, startSession, updateProject, webOrigin } from './projects.js';
 
-const showDeleteDialog = mountOptions(deleteSelectedDrafts);
+configureDraftList(mountOptions(deleteSelectedDrafts), refreshProjects);
 
 const select = document.querySelector('#project-select');
 const projectForm = document.querySelector('#project-form');
@@ -28,17 +28,13 @@ const version = chrome.runtime.getManifest().version;
 const protocol = 8;
 document.querySelector('#version').textContent = 'Versión ' + version;
 const draftCount = document.querySelector('#draft-count');
-const draftList = document.querySelector('#drafts');
 const draftNotice = document.querySelector('#draft-notice');
-const deleteDrafts = document.querySelector('#delete-drafts');
 let projects = [];
 let selectedId = '';
 let legacyFolder;
 let pending = false;
 let revision = 0;
 let navigationOrigin = '';
-let deletingDrafts = false;
-const draftRows = new Map();
 try { navigationOrigin = webOrigin(new URLSearchParams(location.search).get('web') ?? ''); } catch {}
 
 function element(tag, text, className) {
@@ -65,7 +61,7 @@ function showFields(origin = '') {
 
 async function refreshProject() {
   const token = ++revision;
-  updateDraftCount();
+  setDraftProject(projects, selectedId);
   const project = currentProject();
   for (const link of document.querySelectorAll('a[data-page]')) link.href = link.dataset.page + '?project=' + encodeURIComponent(project?.id || '');
   const destination = project?.destination;
@@ -237,102 +233,6 @@ sessionButton.addEventListener('click', () => {
   });
 });
 
-function visibleDrafts() {
-  return [...draftRows.values()].filter(row => !row.item.hidden);
-}
-
-function updateDraftCount() {
-  for (const row of draftRows.values()) showDraftProject(row);
-  const total = visibleDrafts().length;
-  draftCount.textContent = total ? total + (total === 1 ? ' borrador pendiente.' : ' borradores pendientes.') :
-    selectedId ? 'Este proyecto no tiene borradores pendientes.' : 'No hay borradores pendientes.';
-  updateDraftActions();
-}
-
-function updateDraftActions() {
-  const rows = visibleDrafts();
-  deleteDrafts.disabled = deletingDrafts || !rows.length || rows.some(row => row.saving);
-  for (const row of draftRows.values()) row.discard.disabled = deletingDrafts || row.saving;
-}
-
-function showDraftProject(row) {
-  const project = row.draft.placement?.project ?? forWeb(projects, new URL(row.draft.details.url).origin);
-  row.item.hidden = Boolean(selectedId && project?.id !== selectedId);
-  row.project.textContent = project ? 'Proyecto · ' + project.name : 'Sin proyecto asignado';
-}
-
-function requestDraftDeletion(rows, trigger) {
-  if (!rows.length || trigger.disabled) return;
-  showDeleteDialog({
-    ids: rows.map(row => row.draft.id),
-    hasPending: rows.some(row => row.draft.destination),
-    trigger,
-  });
-}
-
-deleteDrafts.addEventListener('click', () => requestDraftDeletion(visibleDrafts(), deleteDrafts));
-
-async function deleteSelectedDrafts(ids) {
-  if (deletingDrafts) return;
-  deletingDrafts = true;
-  updateDraftActions();
-  notice(draftNotice, '');
-  try {
-    let deleted = 0;
-    let failure;
-    for (const id of ids) {
-      try {
-        await send('discard', { id });
-        draftRows.get(id)?.remove();
-        deleted++;
-      } catch (error) {
-        failure ??= error;
-      }
-    }
-    const confirmation = deleted ? (deleted === 1 ? 'Se eliminó 1 borrador.' : 'Se eliminaron ' + deleted + ' borradores.') : '';
-    if (failure) {
-      notice(draftNotice, 'No se pudieron eliminar todos los borradores', {
-        kind: 'error', description: [confirmation, failure.message].filter(Boolean).join(' '),
-      });
-    } else if (deleted) {
-      notice(draftNotice, confirmation, { kind: 'success' });
-    }
-  } finally {
-    deletingDrafts = false;
-    updateDraftCount();
-  }
-}
-
-function renderDraft(draft) {
-  const item = element('li', '', 'draft');
-  const unmountRow = mountDraftRow(item, draft);
-  const details = item.querySelector('details');
-  let cleanupEditor = () => {};
-  const row = {
-    item,
-    draft,
-    discard: item.querySelector('[data-action="discard"]'),
-    project: item.querySelector('[data-draft-project]'),
-    saving: false,
-    remove() {
-      cleanupEditor();
-      unmountRow();
-      item.remove();
-      draftRows.delete(draft.id);
-      updateDraftCount();
-    },
-  };
-  draftRows.set(draft.id, row);
-  showDraftProject(row);
-  row.discard.addEventListener('click', () => requestDraftDeletion([row], row.discard));
-  details.addEventListener('toggle', draftEditor({
-    row, send, isDeleting: () => deletingDrafts, setCleanup: callback => { cleanupEditor = callback; },
-    updateDraftCount, updateDraftActions, draftNotice, refreshProjects,
-  }), { once: true });
-
-  return item;
-}
-
 async function checkRuntime() {
   try {
     const worker = await send('health');
@@ -360,10 +260,7 @@ async function loadOptions() {
     showFields(navigationOrigin);
     await refreshProjects();
     if (query.has('new')) title.focus();
-    const drafts = await listDrafts();
-    drafts.sort((a, b) => Date.parse(b.details.date.iso) - Date.parse(a.details.date.iso));
-    draftList.replaceChildren(...drafts.map(renderDraft));
-    updateDraftCount();
+    await loadDraftList();
   } catch {
     notice(folderNotice, 'Almacenamiento no disponible', { kind: 'error', description: 'No se pudo leer el almacenamiento local de Feedback visual.' });
     draftCount.textContent = 'No se pudo cargar la lista de borradores.';
