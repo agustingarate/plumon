@@ -102,6 +102,37 @@ try {
   }`);
   await until("document.querySelector('#project-name')?.value === 'Checkout'");
   assert.equal(await run("document.querySelector('#drafts') === null"), true);
+  await run(`window.setInput = (input, value) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  window.statusButton = label => [...document.querySelectorAll('#status-settings button')].find(b => b.getAttribute('aria-label') === label);
+  window.chip = name => [...document.querySelectorAll('#status-settings .status-chip')].find(c => c.title.endsWith(' · ' + name));
+  setInput(document.querySelector('#new-priority'), 'Urgente');
+  setInput(document.querySelector('#new-priority').closest('form').querySelector('[type=color]'), '#713da1');`);
+  await run("statusButton('Agregar estado de Prioridad').click()");
+  await until("chip('Urgente')?.style.getPropertyValue('--status-color') === '#713da1'");
+  await run("setInput(chip('Urgente').closest('li').querySelector('[type=color]'), '#a92850')");
+  await until("chip('Urgente')?.style.getPropertyValue('--status-color') === '#a92850'");
+  await run("setInput(document.querySelector('#new-priority'), 'urgente'); statusButton('Agregar estado de Prioridad').click()");
+  await until("document.querySelector('#error-priority')?.textContent.includes('Ya existe')");
+  for (const name of ['Diseño (Figma)', 'Desarrollo']) {
+    await run(`statusButton(${JSON.stringify('Eliminar ' + name)}).click()`);
+    await until(`!chip(${JSON.stringify(name)})`);
+  }
+  await selectProject('portal');
+  assert.equal(await run("!!chip('Urgente') || !chip('Desarrollo')"), false);
+  await selectProject('checkout');
+  assert.equal(await run("chip('Urgente').style.getPropertyValue('--status-color')"), '#a92850');
+  assert.equal(await run("!!chip('Desarrollo')"), false);
+  for (const width of [1200, 390]) {
+    await tab.call('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+    await run("document.querySelector('#classification-heading').scrollIntoView({block:'start'})");
+    assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'));
+    const shot = await tab.call('Page.captureScreenshot', {format:'png'});
+    await writeFile(join(temp, 'clasificacion-' + width + '.png'), Buffer.from(shot.data, 'base64'));
+  }
   await until("!!document.querySelector('a[data-page=\"drafts.html\"]')");
   const go = async page => {
     await run(`document.querySelector('a[data-page="${page}"]').click()`);
