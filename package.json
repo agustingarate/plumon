@@ -7,6 +7,7 @@
     "test": "node --test tests/*.test.mjs && python3 -m unittest discover -s tests -p 'test_*.py' -v",
     "test:chrome": "node tests/chrome-history.mjs && node tests/chrome-history.mjs --native && node tests/chrome-export.mjs && node tests/chrome-export-settings.mjs",
     "test:way": "node tests/chrome-way.mjs && node tests/chrome-way.mjs --native && node tests/chrome-way.mjs --stale && node tests/chrome-way.mjs --reload",
+    "verify:build": "node scripts/verify-build.mjs",
     "package": "python3 scripts/package.py"
   },
   "devDependencies": {
