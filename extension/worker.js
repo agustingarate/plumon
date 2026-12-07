@@ -5,11 +5,12 @@ import {
 import { assertIndexTarget, COMMENT_LIMIT, pageCapture, pageReports, pngDimensions, publicUrl, publishReport, zonedDate } from './report.js';
 import { isNative, queryFolderPermission, withDestination } from './destination.js';
 import { closeSession, forWeb, listProjects, publicProject, sessionForSave, startSession, webOrigin } from './projects.js';
+import { reportFields } from './classification.js';
 import { reportFolderName } from './names.js';
 import { imageWithComment, previewDataUrl } from './image-note.js';
 
 const channel = 'feedback-visual';
-const protocol = 8;
+const protocol = 9;
 const optionsUrl = chrome.runtime.getURL('options.html');
 const captures = new Map();
 let nextCaptureAt = 0;
@@ -205,9 +206,12 @@ async function writeDraft(draft) {
         details.project = draft.placement.project;
         details.session = draft.placement.session;
       }
-      await publishReport(directory, { ...draft, details, png: image.blob }, async report => {
-        draft.confirmed = { comment: report.comment };
+      const paletteProject = details.project?.id && details.project.id !== project?.id
+        ? (await listProjects()).find(item => item.id === details.project.id) : project;
+      await publishReport(directory, { ...draft, details, png: image.blob }, paletteProject, async report => {
+        draft.confirmed = { comment: report.comment, classification: report.classification || {} };
         draft.comment = report.comment;
+        draft.details.classification = report.classification || {};
         await putDraft(draft);
       });
       await removeDraft(draft.id);
@@ -223,7 +227,7 @@ async function writeDraft(draft) {
     };
     const reason = messages[error.name] ?? 'No se pudo completar la escritura o actualizar el índice.';
     throw Object.assign(new Error(draft.confirmed
-      ? 'El reporte está confirmado. Reintentá para actualizar el índice; el comentario ya está guardado.'
+      ? 'El reporte está confirmado. Reintentá para actualizar el índice; el comentario y la clasificación ya están guardados.'
       : reason + ' El borrador sigue disponible para reintentar.'), { code: 'write-error', confirmed: draft.confirmed });
   }
   const relativePath = draft.placement ? draft.placement.session.directory + '/' + draft.placement.reportDirectory : draft.id;
@@ -243,6 +247,16 @@ async function draftAction(message, sender, fromOptions) {
       await removeDraft(draft.id);
       return {};
     }
+    if (!draft.confirmed && message.classification !== undefined) {
+      const classification = {};
+      for (const { key } of reportFields) {
+        const value = message.classification?.[key];
+        if (value == null || value === '') continue;
+        if (typeof value !== 'string' || value.length > 80 || /[\r\n]/.test(value)) fail('Opción de clasificación inválida.');
+        classification[key] = value;
+      }
+      draft.details.classification = classification;
+    }
     if (!draft.confirmed) draft.comment = validComment(message.comment);
     await putDraft(draft);
     if (message.type === 'edit') return { confirmed: draft.confirmed };
@@ -254,7 +268,6 @@ async function draftAction(message, sender, fromOptions) {
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message?.channel !== channel) return false;
   const fromOptions = [optionsUrl, chrome.runtime.getURL('drafts.html')].includes(sender.url?.split(/[?#]/, 1)[0]);
-
   if (!fromOptions && sender.frameId !== 0) return false;
 
   const handle = async () => {

@@ -1,3 +1,4 @@
+import { classificationLines, reportColors } from './classification.js';
 import { indexFont, indexLicense, indexStyles, indexSearch, indexButton, indexPreviewButton, indexPreviewLink, indexExportButton, indexExportDialog, indexExportScript } from './index-ui.js';
 import { REPORT_ID } from './db.js';
 import { isReportFolder, matchesReportFolder, SESSION_FOLDER, shortId } from './names.js';
@@ -71,7 +72,7 @@ export function reportMarkdown(report) {
     ? ['', '## Build', '', block(report.build.value), '', 'Fuente', '', block(report.build.source)]
     : [];
 
-  return [
+  const markdown = [
     '# Feedback visual', '',
     '## Comentario', '', block(report.comment), '',
     '![Captura con la marca y el comentario](captura.png)', '',
@@ -92,6 +93,15 @@ export function reportMarkdown(report) {
     ...(report.viewportPng ? ['- Área de la página dentro del PNG · ' + size(report.viewportPng)] : []),
     '- Áreas de formularios ocultas en el PNG · ' + (report.privacy?.maskedFormAreas ?? 0), ...build, '',
   ].join('\n');
+  return classifiedMarkdown(markdown, report);
+}
+
+// Only replace our classification block. A report may contain hand-written notes.
+function classifiedMarkdown(markdown, report) {
+  const heading = markdown.match(/^# [^\n]*\n+/)?.[0] || '';
+  const body = markdown.slice(heading.length).replace(/^## Clasificación\n\n(`{3,})\n[\s\S]*?\n\1\n\n/, '');
+  const lines = classificationLines(report);
+  return heading + (lines.length ? '## Clasificación\n\n' + block(lines.join('\n')) + '\n\n' : '') + body;
 }
 
 const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -450,8 +460,9 @@ export async function rebuildIndex(folder) {
   return reports.length;
 }
 
-export async function publishReport(folder, draft, onConfirmed = async () => {}) {
+export async function publishReport(folder, draft, project, onConfirmed = async () => {}) {
   const report = makeReport(draft);
+  if (report.classification) report.classificationColors = reportColors(report, project);
   const sessionName = report.session?.directory;
   const name = draft.placement?.reportDirectory || report.id;
   const parent = sessionName ? await folder.getDirectoryHandle(sessionName, { create: true }) : folder;

@@ -1,3 +1,4 @@
+import { ClassificationFields } from './classification-fields';
 import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -91,6 +92,7 @@ function PickerView({ initialMode, initialColor, paused, onModeChange, onColorCh
               <Textarea id="feedback-comment" maxLength={4000} rows={3} />
             </Field>
           </FieldGroup>
+          <ClassificationFields prefix="picker" />
           <div className="flex flex-wrap items-center gap-2">
             <Button id="panel-save" type="button" size="sm" disabled>Guardar reporte</Button>
             <Button id="panel-discard" type="button" variant="ghost" size="sm">Descartar</Button>

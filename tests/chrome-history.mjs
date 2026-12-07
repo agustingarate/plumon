@@ -176,8 +176,20 @@ try {
   assert.equal(await ui('q(".capture-viewer").open'), false);
   assert.equal(await ui('q("textarea").value'), currentComment);
   await until(() => ui('this.activeElement?.id === "panel-expand"'), 'foco en miniatura después de Esc');
+  const expected = { source: 'Diseño (Figma)', priority: 'Alta', issueType: 'Quality review' };
+  for (const [key, value] of Object.entries(expected)) {
+    await ui(`(q('#picker-${key}').value = ${JSON.stringify(value)}, q('#picker-${key}').dispatchEvent(new Event('change')))`);
+  }
+  await until(() => ui('this.activeElement?.id === "panel-expand"'), 'foco en miniatura después de Esc');
   await save('Corregir el botón');
   await see('1 reporte en esta pantalla');
+  assert.deepEqual(await evaluate(settings, `(async () => {
+    const { listProjects } = await import('./projects.js');
+    const { withDestination } = await import('./destination.js');
+    const { projectReports } = await import('./report.js');
+    const [project] = await listProjects();
+    return withDestination(project.destination, async folder => (await projectReports(folder, project.id))[0].classification);
+  })()`), expected);
   assert.equal(await evaluate(settings, "import('./projects.js').then(async m => (await m.listProjects())[0].session.id)"), before.session.id);
   await button('Violeta');
   const center = await ui('(()=>{const r=q(".report-pin").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()');

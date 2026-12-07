@@ -1,4 +1,5 @@
 import { mountCaptureViewer } from './capture-viewer';
+import { fillClassification, projectChoices, readClassification, classificationInputs } from '../extension/classification';
 import { notice } from '../extension/feedback.js';
 import geist from '../extension/assets/geist.woff2';
 import sonnerStyles from 'sonner/dist/styles.css';
@@ -12,7 +13,7 @@ import { markColor } from './mark-colors';
   const hostMarker = 'data-feedback-visual-panel';
   const retireEvent = 'feedback-visual:retire-panel';
   const channel = 'feedback-visual';
-  const protocol = 8;
+  const protocol = 9;
   const excludedText = 'input, textarea, select, option, [contenteditable]:not([contenteditable="false"]), script, style, noscript, template';
   let dispose = null;
   let verify = () => false;
@@ -271,6 +272,8 @@ import { markColor } from './mark-colors';
       .swatch[data-state="on"]{background:transparent}
       .swatch[data-state="on"] span{outline:1px solid var(--foreground);outline-offset:2px}
       .swatch span svg{width:12px;height:12px}
+      .classification-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(8rem,100%),1fr));gap:8px}
+      .classification-fields [data-slot=native-select-wrapper]{width:100%}
       #panel-preview{display:block;width:100%;height:clamp(52px,18vh,150px);object-fit:contain}
     `);
     shadow.adoptedStyleSheets = [sheet];
@@ -312,6 +315,7 @@ import { markColor } from './mark-colors';
     const reportMode = byId('report-mode');
     const hint = byId('panel-hint');
     const editor = byId('panel-editor');
+    fillClassification(editor, projectChoices());
     const preview = byId('panel-preview');
     const captureViewer = mountCaptureViewer(view);
     const expand = byId('panel-expand');
@@ -802,6 +806,7 @@ import { markColor } from './mark-colors';
       if (aborter.signal.aborted) return;
       projectRevision++;
       projectState = project;
+      fillClassification(editor, projectChoices(project), readClassification(editor));
       projectLine.hidden = false;
       sessionButton.hidden = false;
       projectName.textContent = project?.name ?? 'Sin proyecto para esta web';
@@ -836,12 +841,17 @@ import { markColor } from './mark-colors';
       finally { sessionButton.disabled = false; }
     });
 
-    listen(textarea, 'input', () => {
-      save.disabled = !textarea.value.trim();
+    const draftFields = () => ({ id: draftId, comment: textarea.value, classification: readClassification(editor) });
+    function persistEdit() {
       const id = draftId;
-      void send('edit', { id, comment: textarea.value }).catch(reason => {
+      void send('edit', draftFields()).catch(reason => {
         if (phase === 'edit' && draftId === id && !pendingDraftAction) showError(reason);
       });
+    }
+    for (const input of classificationInputs(editor)) listen(input, 'change', persistEdit);
+    listen(textarea, 'input', () => {
+      save.disabled = !textarea.value.trim();
+      persistEdit();
       const revision = ++previewRevision;
       clearTimeout(previewTimer);
       previewTimer = setTimeout(async () => {
@@ -855,6 +865,7 @@ import { markColor } from './mark-colors';
     listen(options, 'click', () => { void send('options').catch(showError); });
     function setDraftBusy(busy) {
       pendingDraftAction = busy;
+      for (const input of classificationInputs(editor)) input.disabled = busy || !!confirmed;
       textarea.readOnly = !!confirmed;
       textarea.disabled = discard.disabled = close.disabled = reportMode.disabled = busy;
       save.disabled = busy || !textarea.value.trim();
@@ -867,6 +878,7 @@ import { markColor } from './mark-colors';
       confirmed = null;
       textarea.readOnly = false;
       textarea.value = '';
+      fillClassification(editor, projectChoices(projectState));
       preview.width = preview.height = 0;
       phase = 'pick';
       notice(error);
@@ -895,7 +907,7 @@ import { markColor } from './mark-colors';
       save.textContent = 'Guardando…';
       notice(error);
       try {
-        const result = await send('save', { id: draftId, comment: textarea.value });
+        const result = await send('save', draftFields());
         if (aborter.signal.aborted) return;
         resetPicker();
         showProject(result.project);
@@ -905,6 +917,7 @@ import { markColor } from './mark-colors';
         if (reason.confirmed) {
           confirmed = reason.confirmed;
           textarea.value = confirmed.comment;
+          fillClassification(editor, projectChoices(projectState), confirmed.classification);
         }
         showError(reason);
       } finally {
