@@ -180,7 +180,8 @@ async function writeDraft(draft) {
   if (!isNative(folder)) {
     const permission = await queryFolderPermission(folder, WRITE_PERMISSION);
     if (permission !== 'granted') {
-      fail('Revisá el permiso de la carpeta en Configuración. El borrador sigue disponible.', 'destination-permission');
+      const recovery = draft.destination ? 'desde Borradores' : 'en Configuración';
+      fail('Revisá el permiso de la carpeta ' + recovery + '. El borrador sigue disponible.', 'destination-permission');
     }
   }
 
@@ -232,7 +233,7 @@ async function draftAction(message, sender, fromOptions) {
     }
     const draft = await getOwnedDraft(message.id, sender, fromOptions);
     if (message.type === 'discard') {
-      if (draft.destination) fail('Este borrador tiene un guardado iniciado. Podés reintentar desde Configuración.');
+      if (draft.destination) fail('Este borrador tiene un guardado iniciado. Podés reintentar desde Borradores.');
       await removeDraft(draft.id);
       return {};
     }
@@ -246,7 +247,8 @@ async function draftAction(message, sender, fromOptions) {
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message?.channel !== channel) return false;
-  const fromOptions = sender.url?.split(/[?#]/, 1)[0] === optionsUrl;
+  const fromOptions = [optionsUrl, chrome.runtime.getURL('drafts.html')].includes(sender.url?.split(/[?#]/, 1)[0]);
+
   if (!fromOptions && sender.frameId !== 0) return false;
 
   const handle = async () => {

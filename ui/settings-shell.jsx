@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScanEye, Settings2, Send, FolderOpen } from 'lucide-react';
+import { ScanEye, Settings2, Send, FilePenLine, FolderOpen } from 'lucide-react';
 import { SidebarProvider, Sidebar, SidebarHeader, SidebarContent, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarInset, SidebarTrigger } from './components/sidebar';
 import { NativeSelect } from './components/native-select';
 import { TooltipProvider } from './components/tooltip';
@@ -8,6 +8,7 @@ import { TooltipProvider } from './components/tooltip';
 const pages = [
   { href: 'options.html', title: 'Configuración', Icon: Settings2 },
   { href: 'exports.html', title: 'Exportaciones', Icon: Send },
+  { href: 'drafts.html', title: 'Borradores', Icon: FilePenLine },
 ];
 
 export function SettingsShell({ page, children }) {

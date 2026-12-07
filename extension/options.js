@@ -1,12 +1,11 @@
 import { notice } from './feedback.js';
 import { mountOptions } from './options-view.js';
-import { configureDraftList, deleteSelectedDrafts, loadDraftList, setDraftProject } from './drafts.js';
 import { getLegacyDestination, withFolderLock, WRITE_PERMISSION } from './db.js';
 import { assertIndexTarget, rebuildIndex } from './report.js';
 import { isNative, openNativeFolder, queryFolderPermission, requestFolderPermission, withDestination } from './destination.js';
 import { closeSession, forWeb, listProjects, projectFields, startSession, updateProject, webOrigin } from './projects.js';
 
-configureDraftList(mountOptions(deleteSelectedDrafts), refreshProjects);
+mountOptions();
 
 const select = document.querySelector('#project-select');
 const projectForm = document.querySelector('#project-form');
@@ -27,8 +26,6 @@ const sessionButton = document.querySelector('#toggle-session');
 const version = chrome.runtime.getManifest().version;
 const protocol = 8;
 document.querySelector('#version').textContent = 'Versión ' + version;
-const draftCount = document.querySelector('#draft-count');
-const draftNotice = document.querySelector('#draft-notice');
 let projects = [];
 let selectedId = '';
 let legacyFolder;
@@ -36,13 +33,6 @@ let pending = false;
 let revision = 0;
 let navigationOrigin = '';
 try { navigationOrigin = webOrigin(new URLSearchParams(location.search).get('web') ?? ''); } catch {}
-
-function element(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
 
 async function send(type, fields) {
   const result = await chrome.runtime.sendMessage({ channel: 'feedback-visual', type, ...fields });
@@ -61,7 +51,6 @@ function showFields(origin = '') {
 
 async function refreshProject() {
   const token = ++revision;
-  setDraftProject(projects, selectedId);
   const project = currentProject();
   for (const link of document.querySelectorAll('a[data-page]')) link.href = link.dataset.page + '?project=' + encodeURIComponent(project?.id || '');
   const destination = project?.destination;
@@ -101,13 +90,8 @@ function formatDate(iso) {
 
 async function refreshProjects() {
   projects = await listProjects();
-  const options = projects.toSorted((a, b) => a.name.localeCompare(b.name)).map(project => {
-    const option = element('option', project.name);
-    option.value = project.id;
-    return option;
-  });
-  select.replaceChildren(element('option', '＋ Agregar proyecto'), ...options);
-  select.options[0].value = '';
+  const options = projects.toSorted((a, b) => a.name.localeCompare(b.name)).map(project => new Option(project.name, project.id));
+  select.replaceChildren(new Option('＋ Agregar proyecto', ''), ...options);
   select.value = selectedId;
   await refreshProject();
 }
@@ -119,7 +103,6 @@ select.addEventListener('change', () => {
   if (!selectedId) title.focus();
   notice(projectNotice, '');
   notice(folderNotice);
-  notice(draftNotice);
   void refreshProject();
 });
 
@@ -260,9 +243,7 @@ async function loadOptions() {
     showFields(navigationOrigin);
     await refreshProjects();
     if (query.has('new')) title.focus();
-    await loadDraftList();
   } catch {
     notice(folderNotice, 'Almacenamiento no disponible', { kind: 'error', description: 'No se pudo leer el almacenamiento local de Feedback visual.' });
-    draftCount.textContent = 'No se pudo cargar la lista de borradores.';
   }
 }

@@ -1,16 +1,16 @@
 import { notice } from './feedback.js';
-import { mountDraftControls, mountDraftRow } from './options-view.js';
+import { mountDrafts, mountDraftControls, mountDraftRow } from './options-view.js';
 import { getDraft, listDrafts, WRITE_PERMISSION } from './db.js';
 import { COMMENT_LIMIT } from './report.js';
 import { isNative, queryFolderPermission, requestFolderPermission } from './destination.js';
-import { forWeb } from './projects.js';
+import { forWeb, listProjects } from './projects.js';
 
-let showDeleteDialog;
-let refreshProjects;
-let draftCount;
-let draftList;
-let draftNotice;
-let deleteDrafts;
+const showDeleteDialog = mountDrafts(deleteSelectedDrafts);
+const select = document.querySelector('#project-select');
+const draftCount = document.querySelector('#draft-count');
+const draftList = document.querySelector('#drafts');
+const draftNotice = document.querySelector('#draft-notice');
+const deleteDrafts = document.querySelector('#delete-drafts');
 let projects = [];
 let selectedId = '';
 let deletingDrafts = false;
@@ -55,7 +55,9 @@ function requestDraftDeletion(rows, trigger) {
   });
 }
 
-export async function deleteSelectedDrafts(ids) {
+deleteDrafts.addEventListener('click', () => requestDraftDeletion(visibleDrafts(), deleteDrafts));
+
+async function deleteSelectedDrafts(ids) {
   if (deletingDrafts) return;
   deletingDrafts = true;
   updateDraftActions();
@@ -169,7 +171,8 @@ function renderDraft(draft) {
         const { folder, relativePath } = await send('save', { id: draft.id, comment: textarea.value });
         row.remove();
         notice(draftNotice, 'Reporte guardado', { description: folder + '/' + relativePath, kind: 'success' });
-        await refreshProjects();
+        projects = await listProjects();
+        updateDraftCount();
       } catch (error) {
         notice(status, 'No se pudo guardar el reporte', { kind: 'error', description: error.message });
         const current = await getDraft(draft.id).catch(() => null);
@@ -209,25 +212,24 @@ function renderDraft(draft) {
 }
 
 
-export function configureDraftList(onDelete, refresh) {
-  showDeleteDialog = onDelete;
-  refreshProjects = refresh;
-  draftCount = document.querySelector('#draft-count');
-  draftList = document.querySelector('#drafts');
-  draftNotice = document.querySelector('#draft-notice');
-  deleteDrafts = document.querySelector('#delete-drafts');
-  deleteDrafts.addEventListener('click', () => requestDraftDeletion(visibleDrafts(), deleteDrafts));
-}
-
-export function setDraftProject(availableProjects, projectId) {
-  projects = availableProjects;
-  selectedId = projectId;
+function selectProject() {
+  selectedId = select.value;
+  history.replaceState(null, '', 'drafts.html?project=' + encodeURIComponent(selectedId));
+  for (const link of document.querySelectorAll('a[data-page]')) link.href = link.dataset.page + '?project=' + encodeURIComponent(selectedId);
+  notice(draftNotice);
   updateDraftCount();
 }
 
-export async function loadDraftList() {
+try {
+  projects = await listProjects();
+  select.replaceChildren(new Option('Todos los proyectos', ''), ...projects.map(project => new Option(project.name, project.id)));
+  const requested = new URLSearchParams(location.search).get('project');
+  select.value = requested === null ? projects[0]?.id || '' : requested;
+  select.addEventListener('change', selectProject);
   const drafts = await listDrafts();
   drafts.sort((a, b) => Date.parse(b.details.date.iso) - Date.parse(a.details.date.iso));
   draftList.replaceChildren(...drafts.map(renderDraft));
-  updateDraftCount();
+  selectProject();
+} catch {
+  draftCount.textContent = 'No se pudo cargar la lista de borradores.';
 }

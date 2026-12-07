@@ -88,17 +88,27 @@ try {
   await until("document.querySelector('#folder-notice').textContent.includes('Chrome no respondió')");
   assert.equal(await run("document.querySelector('#choose').disabled"), false);
   await tab.call('Page.navigate', { url: optionsURL });
-  await until("document.querySelector('#draft-count')?.textContent === '2 borradores pendientes.'");
+  await until("document.querySelector('#folder-state')?.textContent === 'Escritura autorizada.'");
   const selectProject = value => run(`{
     const select = document.querySelector('#project-select');
     select.value = ${JSON.stringify(value)};
     select.dispatchEvent(new Event('change'));
   }`);
+  await until("document.querySelector('#project-name')?.value === 'Checkout'");
+  assert.equal(await run("document.querySelector('#drafts') === null"), true);
+  await until("!!document.querySelector('a[data-page=\"drafts.html\"]')");
+  const go = async page => {
+    await run(`document.querySelector('a[data-page="${page}"]').click()`);
+    await until(`location.pathname.endsWith('${page}') && document.querySelector('#project-select')?.value === 'checkout'`);
+  };
+  await go('drafts.html');
+  await until("document.querySelector('#draft-count')?.textContent === '2 borradores pendientes.'");
   await selectProject('portal');
   await until("document.querySelector('#draft-count').textContent === '1 borrador pendiente.'");
   await selectProject('');
   await until("document.querySelector('#draft-count').textContent === '4 borradores pendientes.'");
   await selectProject('checkout');
+  await go('options.html');
   await until("!document.querySelector('#open-folder').disabled");
   await run(`window.showDirectoryPicker = async options => {
     const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('reportes');
@@ -107,6 +117,7 @@ try {
   }; document.querySelector('#open-folder').click();`);
   await until('window.openedFolder === true');
   assert.equal(await run("document.querySelector('#native-setup') === null"), true);
+  await go('drafts.html');
   await run("document.querySelector('#delete-drafts').click()");
   await until("document.querySelector('[role=alertdialog]')?.textContent.includes('¿Eliminar los 2 borradores?')");
   await run("document.querySelector('[data-slot=alert-dialog-action]').click()");

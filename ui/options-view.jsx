@@ -113,7 +113,7 @@ function DraftDeleteDialog({ control, onDelete }) {
         <AlertDialogHeader>
           <AlertDialogTitle>{total === 1 ? '¿Eliminar este borrador?' : `¿Eliminar los ${total} borradores?`}</AlertDialogTitle>
           <AlertDialogDescription>
-            Los borradores se eliminarán de Configuración. Los reportes guardados se conservan.
+            Los borradores seleccionados se eliminarán. Los reportes guardados se conservan.
             {request?.hasPending && ' Los archivos de un guardado interrumpido pueden quedar en la carpeta.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -126,7 +126,7 @@ function DraftDeleteDialog({ control, onDelete }) {
   );
 }
 
-function OptionsView({ deleteControl, onDelete }) {
+function OptionsView() {
   return (
     <SettingsShell page="options.html">
       <span id="version" hidden />
@@ -135,7 +135,14 @@ function OptionsView({ deleteControl, onDelete }) {
         <ProjectCard />
         <DestinationCard />
       </div>
-      <section data-ready hidden aria-labelledby="drafts-title">
+    </SettingsShell>
+  );
+}
+
+function DraftsView({ deleteControl, onDelete }) {
+  return (
+    <SettingsShell page="drafts.html">
+      <section aria-labelledby="drafts-title">
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
             <div className="flex flex-col gap-1.5">
@@ -212,9 +219,13 @@ export function mountExports() {
   </SettingsShell>);
 }
 
-export function mountOptions(onDelete) {
+export function mountOptions() {
+  mount(document.querySelector('#app'), <OptionsView />);
+}
+
+export function mountDrafts(onDelete) {
   const deleteControl = createRef();
-  mount(document.querySelector('#app'), <OptionsView deleteControl={deleteControl} onDelete={onDelete} />);
+  mount(document.querySelector('#app'), <DraftsView deleteControl={deleteControl} onDelete={onDelete} />);
   return request => deleteControl.current(request);
 }
 

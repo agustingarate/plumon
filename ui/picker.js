@@ -570,7 +570,7 @@ import { markColor } from './mark-colors';
         const revision = ++previewRevision;
         void showPreview(dataUrl, revision).catch(() => {
           if (phase === 'edit' && revision === previewRevision) {
-            notice(error, 'Miniatura no disponible', { kind: 'error', description: 'Podés revisarla desde Configuración.' });
+            notice(error, 'Miniatura no disponible', { kind: 'error', description: 'Podés revisarla desde Borradores.' });
           }
         });
         textarea.focus({ preventScroll: true });
@@ -777,7 +777,7 @@ import { markColor } from './mark-colors';
     function showError(reason) {
       if (aborter.signal.aborted) return;
       notice(error, 'No se pudo completar la operación', {
-        kind: 'error', description: reason.message || 'Abrí Configuración para recuperar el borrador.',
+        kind: 'error', description: reason.message || 'Abrí Borradores para recuperar el borrador.',
       });
       updateView();
     }
