@@ -123,7 +123,7 @@ function nativeDirectory(send, name, path = []) {
               return new Blob(chunks, { type: 'image/png' });
             },
             async text() {
-              if (bytes.length !== size) throw new Error('El archivo excede el tamaño de lectura permitido.');
+              if (bytes.length !== size) throw new Error(file + ': el host entregó ' + bytes.length + ' de ' + size + ' bytes. Actualizá el host o revisá el límite de lectura.');
               return new TextDecoder().decode(bytes);
             },
           };

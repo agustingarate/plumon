@@ -23,7 +23,7 @@ TOKEN = re.compile(r"[0-9a-f]{32}")
 STATE = Path(os.environ["FEEDBACK_VISUAL_NATIVE_STATE"])
 ORIGIN = os.environ["FEEDBACK_VISUAL_NATIVE_ORIGIN"]
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-FILE_PREFIX = {"captura.png": 24, "reporte.md": 0, "reporte.json": 256 * 1024,
+FILE_PREFIX = {"captura.png": 24, "reporte.md": 256 * 1024, "pendiente.json": 640 * 1024, "reporte.json": 256 * 1024,
                "index.html": 1024}
 MAX_MESSAGE = 64 * 1024 * 1024
 
@@ -215,7 +215,7 @@ def execute(message):
         if kind in ("root", "session"):
             permitted = ("index.html",)
         elif kind == "report":
-            permitted = ("captura.png", "reporte.md", "reporte.json")
+            permitted = ("captura.png", "reporte.md", "reporte.json", "pendiente.json")
         else:
             permitted = ()
         if op == "write" and kind == "root" and isinstance(file, str) and file.startswith("seleccion-") and file.endswith(".md") and UUID.fullmatch(file[10:-3]):
