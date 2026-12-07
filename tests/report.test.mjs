@@ -180,7 +180,7 @@ test('reclasifica un reporte anterior, conserva sus notas y reintenta un guardad
 
 // Reopen each destination between failure and retry, as after a worker restart.
 for (const destination of ['browser', 'native']) {
-  test(destination + ': contratos de lectura y guardado tras cada escritura', { timeout: 60000 }, async () => {
+  test(destination + ': contratos de lectura, guardado y reclasificación tras cada escritura', { timeout: 60000 }, async () => {
     const { nativeFixture, interruptWrites } = await import('./native-destination.mjs');
     const fixture = destination === 'native' ? await nativeFixture() : null;
     // Browser fixture must retain handles between sessions too.
@@ -195,7 +195,8 @@ for (const destination of ['browser', 'native']) {
         await assert.rejects(run(dir => publishReport(interruptWrites(dir, failure), draft)), /Interrupción/);
         const interrupted = await run(dir => projectReports(dir, 'way'));
         assert.ok(interrupted.length === 1 || interrupted.issues.length === 1);
-        const edited = { ...draft, comment: 'Edición posterior', png: new Blob([image, 'revisión 2']) };
+        const edited = { ...draft, comment: 'Edición posterior', png: new Blob([image, 'revisión 2']),
+          details: { ...draft.details, classification: { priority: 'Alta' } } };
         await run(dir => publishReport(dir, edited));
         const [report] = await run(dir => projectReports(dir, 'way'));
         const confirmed = failure >= 5;
@@ -204,7 +205,40 @@ for (const destination of ['browser', 'native']) {
         assert.ok(markdown.includes(report.comment));
         const png = await run(dir => pageCapture(dir, 'way', report.url, id, id));
         assert.equal(png.size, confirmed ? image.length : edited.png.size);
+        assert.deepEqual(report.classification || {}, confirmed ? {} : edited.details.classification);
       }
+      for (let failure = 1; failure <= 6; failure++) {
+        const run = await fresh();
+        await run(dir => publishReport(dir, draft));
+        const [record] = await run(dir => projectReports(dir, 'way'));
+        await run(async dir => {
+          const report = await dir.getDirectoryHandle(id);
+          const { writeFile } = await import('../extension/report.js');
+          await writeFile(report, 'reporte.md', (await read(report, 'reporte.md')) + '\nNotas manuales ñ.');
+        });
+        const error = await run(dir => updateClassification(interruptWrites(dir, failure), 'way', record, { priority: 'Alta' })).catch(error => error);
+        assert.match(error.message, /Interrupción/);
+        // A pending journal is identified instead of exposing mixed Markdown/JSON.
+        const interrupted = await run(dir => projectReports(dir, 'way'));
+        assert.ok(interrupted.length === 1 || interrupted.issues.length === 1);
+        await run(dir => updateClassification(dir, 'way', error.record || record, { priority: 'Baja' }));
+        const [updated] = await run(dir => projectReports(dir, 'way'));
+        assert.equal(updated.classification.priority, 'Baja');
+        const markdown = await run(async dir => read(await dir.getDirectoryHandle(id), 'reporte.md'));
+        assert.ok(markdown.endsWith('Notas manuales ñ.'));
+        assert.equal(markdown.match(/## Clasificación/g).length, 1);
+      }
+      const notes = await fresh();
+      await notes(dir => publishReport(dir, draft));
+      const { TEXT_LIMIT, writeFile: writeNote } = await import('../extension/report.js');
+      const longNotes = 'ñ'.repeat(TEXT_LIMIT / 2);
+      await notes(async dir => writeNote(await dir.getDirectoryHandle(id), 'reporte.md', longNotes));
+      assert.equal(await notes(async dir => read(await dir.getDirectoryHandle(id), 'reporte.md')), longNotes);
+      const [noteRecord] = await notes(dir => projectReports(dir, 'way'));
+      await assert.rejects(notes(dir => updateClassification(dir, 'way', noteRecord, { priority: 'Alta' })), /límite de texto/);
+      assert.equal(await notes(async dir => read(await dir.getDirectoryHandle(id), 'reporte.md')), longNotes);
+      await notes(async dir => writeNote(await dir.getDirectoryHandle(id), 'reporte.md', longNotes + 'x'));
+      await assert.rejects(notes(dir => updateClassification(dir, 'way', noteRecord, {})), /límite de lectura/);
       const run = await fresh();
       await run(dir => publishReport(dir, draft));
       const invalid = '57a587dd-6d8c-4d22-aa3b-6b7f7df04b54';
