@@ -246,7 +246,7 @@ async function checkRuntime() {
   notice(document.querySelector('#reload-notice'), 'Recargá la extensión', {
     kind: 'error',
     description: 'Chrome tiene cargada la versión ' + version +
-      '. Recargá Feedback visual en chrome://extensions y después actualizá la web.',
+      '. Recargá Plumon en chrome://extensions y después actualizá la web.',
   });
   return false;
 }
@@ -266,6 +266,6 @@ async function loadOptions() {
     await refreshProjects();
     if (query.has('new')) title.focus();
   } catch {
-    notice(folderNotice, 'Almacenamiento no disponible', { kind: 'error', description: 'No se pudo leer el almacenamiento local de Feedback visual.' });
+    notice(folderNotice, 'Almacenamiento no disponible', { kind: 'error', description: 'No se pudo leer el almacenamiento local de Plumon.' });
   }
 }
