@@ -31,7 +31,7 @@ async function load(project) {
   }
   const token = isNative(dest) ? dest : project.folderLink;
   const records = await withDestination(dest, folder => projectReports(folder, project.id));
-  const { body, styles } = historyParts(records, { projectId: project.id, settings: true });
+  const { body, styles } = historyParts(records, { projectId: project.id, paletteProject: project, settings: true });
   const style = document.createElement('style');
   style.textContent = styles;
   document.head.append(style);

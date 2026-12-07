@@ -180,7 +180,7 @@ choose.addEventListener('click', () => {
     }
     await withFolderLock(() => assertIndexTarget(selected));
     await setProject(fields, selected);
-    const total = await withFolderLock(() => rebuildIndex(selected));
+    const total = await withFolderLock(() => rebuildIndex(selected, currentProject()));
     notice(folderNotice, 'Carpeta lista', { kind: 'success', description: indexMessage(total) });
   });
 });
@@ -219,7 +219,7 @@ function indexMessage(total) {
 
 rebuild.addEventListener('click', () => {
   void action(folderNotice, async () => {
-    const total = await withFolderLock(() => withDestination(currentProject().destination, rebuildIndex));
+    const total = await withFolderLock(() => withDestination(currentProject().destination, folder => rebuildIndex(folder, currentProject())));
     notice(folderNotice, 'Lista de reportes actualizada', { kind: 'success', description: indexMessage(total) });
   });
 });

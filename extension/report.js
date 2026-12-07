@@ -1,5 +1,5 @@
-import { classificationLines, reportColors } from './classification.js';
-import { indexFont, indexLicense, indexStyles, indexSearch, indexButton, indexPreviewButton, indexPreviewLink, indexExportButton, indexExportDialog, indexExportScript } from './index-ui.js';
+import { classificationLines, reportChips, reportColors, reportFields } from './classification.js';
+import { chipTemplates, indexFont, indexLicense, indexStyles, indexSearch, indexButton, indexPreviewButton, indexPreviewLink, indexExportButton, indexExportDialog, indexExportScript } from './index-ui.js';
 import { REPORT_ID } from './db.js';
 import { isReportFolder, matchesReportFolder, SESSION_FOLDER, shortId } from './names.js';
 
@@ -128,7 +128,7 @@ function historyTime(iso, label = '') {
   return '<time datetime="' + html(iso) + '">' + label + html(displayDate(iso)) + '</time>';
 }
 
-export function historyParts(reports, { sessionName, projectId, settings = false } = {}) {
+export function historyParts(reports, { sessionName, projectId, paletteProject, settings = false } = {}) {
   const sorted = [...reports].sort((a, b) => Date.parse(b.date.iso) - Date.parse(a.date.iso));
   const sessionReport = sessionName ? sorted[0] : null;
   const pageTitle = sessionName ? 'Reportes de la sesión' : 'Índice general';
@@ -156,12 +156,19 @@ export function historyParts(reports, { sessionName, projectId, settings = false
       const quote = report.selection.kind === 'text' ? '<p class="quote">' + html(report.selection.quote) + '</p>' : '';
       const target = report.selection.kind === 'area' ? JSON.stringify(report.selection.rects) :
         report.selection.kind === 'text' ? report.selection.quote : report.selection.selector;
-      return `<li class="report" data-id="${html(report.id)}" data-path="${path}" data-target="${html(target || '')}" data-viewport="${html(report.viewport ? size(report.viewport) : '')}">
+      const attributes = reportFields.map(({ key }) => 'data-' + key.toLowerCase() + '="' + html(report.classification?.[key] || '') + '"').join(' ');
+      const palette = !report.project?.id || report.project.id === paletteProject?.id ? paletteProject : undefined;
+      const classification = reportChips(report, palette).map(chip => {
+        const tokens = { __FIELD__: html(chip.label), __VALUE__: html(chip.name), '#010203': chip.color };
+        return chipTemplates[chip.icon].replace(/__FIELD__|__VALUE__|#010203/g, token => tokens[token]);
+      }).join('');
+      return `<li class="report" ${attributes} data-id="${html(report.id)}" data-path="${path}" data-target="${html(target || '')}" data-viewport="${html(report.viewport ? size(report.viewport) : '')}">
       <${thumb} class="thumb" data-capture ${thumbAttrs} aria-label="Ver captura en otra pestaña"><img loading="lazy" ${settings ? 'data-preview="' + html(report.id) + '"' : 'src="' + capture + '"'} alt=""></${thumb}>
       <div class="detail">
         <div class="history-meta">${historyTime(report.date.iso)}<span class="history-id">ID de reporte ${shortId(report.id)}</span></div>
         <p class="comment">${html(report.comment)}</p>
         <p class="url">${html(report.url)}</p>${quote}
+        ${classification ? '<div class="report-chips">' + classification + '</div>' : ''}
         <nav aria-label="Archivos del reporte">
           ${settings ? '' : reportLink(path + '/reporte.md', 'Markdown')}
           ${settings ? '' : reportLink(path + '/reporte.json', 'JSON')}
@@ -403,9 +410,11 @@ export async function projectReports(folder, projectId, url) {
   return reports.sort((a, b) => Date.parse(b.date.iso) - Date.parse(a.date.iso));
 }
 
-export async function pageReports(folder, projectId, url) {
-  return (await projectReports(folder, projectId, url)).map(({ id, selection, viewport, comment, date, relativePath }) =>
-    ({ id, selection, viewport, comment, date, relativePath }));
+export async function pageReports(folder, projectId, url, project) {
+  return (await projectReports(folder, projectId, url)).map(report => {
+    const { id, selection, viewport, comment, date, relativePath } = report;
+    return { id, selection, viewport, comment, date, relativePath, chips: reportChips(report, project) };
+  });
 }
 
 export async function pageCapture(folder, projectId, url, id, path) {
@@ -432,7 +441,7 @@ async function recoverForIndex(directory, name, session) {
   }
 }
 
-export async function rebuildIndex(folder) {
+export async function rebuildIndex(folder, project) {
   await assertIndexTarget(folder);
   const reports = [];
   reports.issues = [];
@@ -453,10 +462,10 @@ export async function rebuildIndex(folder) {
     }
   }
   for (const { name, entry, group } of sessions) {
-    await writeFile(entry, 'index.html', renderIndex(group, { sessionName: name }));
+    await writeFile(entry, 'index.html', renderIndex(group, { sessionName: name, paletteProject: project }));
     for (const report of group) reports.push({ ...report, relativePath: name + '/' + report.relativePath });
   }
-  await writeFile(folder, 'index.html', renderIndex(reports));
+  await writeFile(folder, 'index.html', renderIndex(reports, { paletteProject: project }));
   return reports.length;
 }
 
@@ -479,6 +488,6 @@ export async function publishReport(folder, draft, project, onConfirmed = async 
     await finishOperation(directory, operation);
   }
   await onConfirmed(completed || report);
-  await rebuildIndex(folder);
+  await rebuildIndex(folder, project);
   return name;
 }

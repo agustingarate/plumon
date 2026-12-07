@@ -133,6 +133,7 @@ try {
     const shot = await tab.call('Page.captureScreenshot', {format:'png'});
     await writeFile(join(temp, 'clasificacion-' + width + '.png'), Buffer.from(shot.data, 'base64'));
   }
+  await tab.call('Emulation.clearDeviceMetricsOverride');
   await until("!!document.querySelector('a[data-page=\"drafts.html\"]')");
   const go = async page => {
     await run(`document.querySelector('a[data-page="${page}"]').click()`);
@@ -405,6 +406,8 @@ try {
   assert.equal(await run("document.querySelector('.draft:not([hidden]) textarea').value"), 'Prueba ampliada reciente');
   await run("document.querySelector('.draft:not([hidden]) [data-action=save]').click()");
   await until("document.querySelector('#draft-count').textContent === 'Este proyecto no tiene borradores pendientes.'");
+  await run("document.querySelector('a[data-page=\"exports.html\"]').click()");
+  await until("document.querySelector('.report[data-priority=Baja]')?.textContent.includes('Prueba')");
   console.log('Chrome verificó importación, actualización, nombres de proyectos, reinicio por agente y exportación a Cowork, Cursor y ChatGPT.');
   console.log(temp);
 } finally {await app.close();}

@@ -286,7 +286,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       if (!project?.destination) return { url, reports: [] };
       try {
         return await withDestination(project.destination, async folder => {
-          if (message.type === 'page-reports') return { url, reports: await pageReports(folder, project.id, url) };
+          if (message.type === 'page-reports') return { url, reports: await pageReports(folder, project.id, url, project) };
           const png = await pageCapture(folder, project.id, url, message.id, message.path);
           const preview = await imageWithComment(png, '', 1100);
           return { url, dataUrl: await previewDataUrl(preview.blob) };

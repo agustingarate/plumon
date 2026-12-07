@@ -8,6 +8,7 @@ import { Input } from './components/input';
 import { Separator } from './components/separator';
 import { noticeMarkup } from './feedback-view';
 import { agentIcons, FigmaMark } from './agent-icons';
+import { StatusChip, statusIcons } from './status-chip';
 import { agents } from './export-agents';
 
 const search = renderToStaticMarkup(
@@ -80,4 +81,7 @@ const exportDialog = renderToStaticMarkup(
     </div>
   </dialog>
 );
-process.stdout.write(JSON.stringify({ search, link, exportButton, exportDialog, noticeMarkup, previewButton, previewLink }));
+const chipTemplates = Object.fromEntries(Object.keys(statusIcons).map(icon => [icon, renderToStaticMarkup(
+  <StatusChip label="__FIELD__" name="__VALUE__" color="#010203" icon={icon} />
+)]));
+process.stdout.write(JSON.stringify({ chipTemplates, search, link, exportButton, exportDialog, noticeMarkup, previewButton, previewLink }));

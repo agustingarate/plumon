@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EyeIcon, EyeOffIcon, XIcon } from 'lucide-react';
 import { Button } from './components/button';
 import { Alert, AlertTitle, AlertDescription } from './components/alert';
+import { StatusChip } from './status-chip';
 import { notice } from '../extension/feedback.js';
 
 function HistoryError({ title, description }) {
@@ -49,6 +50,9 @@ function Comments({ reports, original, getImage }) {
   return <ul className="history-comments">
     {reports.map(report => <li key={report.id}>
       <p className="report-comment">{report.comment}</p>
+      {report.chips?.length > 0 && <div className="report-chips">
+        {report.chips.map(({ key, ...chip }) => <StatusChip key={key} {...chip} />)}
+      </div>}
       {original && <OriginalCapture report={report} getImage={getImage} />}
     </li>)}
   </ul>;

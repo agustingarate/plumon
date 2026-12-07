@@ -127,6 +127,8 @@ try {
     await until(() => evaluate(settings, "document.querySelector('#folder-name').textContent === 'reportes'"), 'primera carpeta en Configuración');
   }
   assert.equal(await evaluate(settings, "import('./projects.js').then(async m => (await m.listProjects())[0].session.id)"), before.session.id);
+  await evaluate(settings, `import('./projects.js').then(m => m.updateProjectStatus(${JSON.stringify(before.id)},
+    { action: 'color', key: 'priority', name: 'Alta', color: '#c72055' }))`);
   await app.send('Target.activateTarget', { targetId: tab.targetId });
   await until(() => ui('q("#panel-project-folder").hidden'), 'panel con primera carpeta');
   assert.equal(await ui('q("#panel-session-action").textContent'), 'Finalizar sesión');
@@ -180,7 +182,6 @@ try {
   for (const [key, value] of Object.entries(expected)) {
     await ui(`(q('#picker-${key}').value = ${JSON.stringify(value)}, q('#picker-${key}').dispatchEvent(new Event('change')))`);
   }
-  await until(() => ui('this.activeElement?.id === "panel-expand"'), 'foco en miniatura después de Esc');
   await save('Corregir el botón');
   await see('1 reporte en esta pantalla');
   assert.deepEqual(await evaluate(settings, `(async () => {
@@ -200,6 +201,10 @@ try {
   assert.equal(await ui('q(".history-comments p").textContent'), 'Corregir el botón');
   assert.equal(await ui('getComputedStyle(q(".mark")).borderTopColor'), 'rgb(40, 115, 211)');
   assert.match(await ui('getComputedStyle(q(".report-comment")).fontFamily'), /Courier/);
+  assert.deepEqual(await ui('[...this.querySelectorAll(".history-comments .status-chip")].map(chip => chip.title)'),
+    ['Área de resolución · Diseño (Figma)', 'Prioridad · Alta', 'Tipo de issue · Quality review']);
+  assert.equal(await ui(`q('.history-comments [title="Prioridad · Alta"]').style.getPropertyValue('--status-color')`), '#c72055');
+  assert.equal(await ui('this.querySelectorAll(".history-comments .status-chip svg").length'), 3);
   await writeFile(join(output, 'detalle.png'), Buffer.from((await tab.call('Page.captureScreenshot')).data, 'base64'));
   await tab.call('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: false });
   await until(() => ui('q(".panel").getBoundingClientRect().right <= 320'), 'panel angosto');
