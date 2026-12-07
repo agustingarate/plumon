@@ -1,3 +1,5 @@
+import { classificationLines } from '../extension/classification.js';
+
 // The offline index resolves paths at export time so a copied session still works.
 export function localPath(url) {
   if (url.protocol !== 'file:') throw new Error('Abrí el index.html desde la carpeta local de reportes.');
@@ -24,6 +26,7 @@ export function exportPrompt(reports, { repository, figma, separate }) {
     parts.push([
       'Reporte ' + report.id + ' · ' + report.session,
       'Comentario: ' + report.comment,
+      ...classificationLines(report),
       'Página: ' + report.url,
       ...(report.target ? ['Selección: ' + report.target] : []),
       ...(report.viewport ? ['Área visible (px CSS): ' + report.viewport] : []),

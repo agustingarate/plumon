@@ -1,5 +1,5 @@
 import { mountAgentMenu, mountProjectControls, mountSelection } from './export-fields.jsx';
-import { classificationInputs } from '../extension/classification.js';
+import { classificationInputs, reportFields } from '../extension/classification.js';
 import { notice } from '../extension/feedback.js';
 import { agents, agentLink, exportPrompt, localPath, manifestPrompt } from './export-agents.js';
 import { absolutePath, getProjectSource, readProjectSource } from './agent-projects.js';
@@ -93,7 +93,8 @@ export function setupExport(host = {}) {
   for (const [index, section] of sessions.entries()) {
     const group = { key: index, title: section.dataset.title, records: [] };
     for (const row of section.querySelectorAll('.report')) {
-      const item = { row, comment: row.querySelector('.comment').textContent, id: row.dataset.id, session: group.title,
+      const classification = Object.fromEntries(reportFields.map(({ key }) => [key, row.dataset[key.toLowerCase()]]));
+      const item = { row, classification, comment: row.querySelector('.comment').textContent, id: row.dataset.id, session: group.title,
         image: row.querySelector('.thumb img').getAttribute('src'), target: row.dataset.target, viewport: row.dataset.viewport };
       group.records.push(item);
       records.push(item);
