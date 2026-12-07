@@ -3,9 +3,11 @@ import { mountOptions } from './options-view.js';
 import { getLegacyDestination, withFolderLock, WRITE_PERMISSION } from './db.js';
 import { assertIndexTarget, rebuildIndex } from './report.js';
 import { isNative, openNativeFolder, queryFolderPermission, requestFolderPermission, withDestination } from './destination.js';
-import { closeSession, forWeb, listProjects, projectFields, startSession, updateProject, webOrigin } from './projects.js';
+import { closeSession, forWeb, listProjects, projectFields, startSession, updateProject, updateProjectStatus, webOrigin } from './projects.js';
+import { changeStatus } from './classification.js';
 
-mountOptions();
+const renderStatuses = mountOptions();
+let newProjectStatuses = {};
 
 const select = document.querySelector('#project-select');
 const projectForm = document.querySelector('#project-form');
@@ -41,10 +43,28 @@ async function send(type, fields) {
 }
 
 const currentProject = () => projects.find(project => project.id === selectedId);
-const formFields = () => projectFields(title.value, webs.value);
+const formFields = () => ({
+  ...projectFields(title.value, webs.value),
+  ...(!selectedId && newProjectStatuses),
+});
+
+function showStatuses() {
+  const id = selectedId;
+  renderStatuses(currentProject() || newProjectStatuses, async change => {
+    if (id) {
+      const updated = await updateProjectStatus(id, change);
+      projects = projects.map(project => project.id === id ? updated : project);
+    } else {
+      newProjectStatuses = changeStatus(newProjectStatuses, change);
+    }
+    if (selectedId === id) showStatuses();
+  });
+}
 
 function showFields(origin = '') {
   const project = currentProject();
+  newProjectStatuses = {};
+  showStatuses();
   title.value = project?.name ?? '';
   webs.value = project?.origins.join('\n') ?? origin;
 }
@@ -111,6 +131,7 @@ async function action(target, operation) {
   pending = true;
   const controls = [select, title, webs, document.querySelector('#save-project'),
     choose, legacy, authorize, openFolder, rebuild, sessionButton];
+  document.querySelector('#status-settings').inert = true;
   for (const control of controls) control.disabled = true;
   notice(target, '');
   try {
@@ -123,6 +144,7 @@ async function action(target, operation) {
     }
   } finally {
     pending = false;
+    document.querySelector('#status-settings').inert = false;
     for (const control of controls) control.disabled = false;
     try { await refreshProjects(); } catch {
       notice(target, 'Configuración no disponible', { kind: 'error', description: 'Volvé a abrir esta página.' });

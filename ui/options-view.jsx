@@ -1,4 +1,5 @@
 export { mountCaptureViewer } from './capture-viewer';
+import { StatusSettings } from './status-settings';
 import { SettingsShell } from './settings-shell';
 import { createRef, useImperativeHandle, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -136,6 +137,15 @@ function OptionsView() {
         <ProjectCard />
         <DestinationCard />
       </div>
+      <section data-ready hidden aria-labelledby="classification-heading">
+        <Card>
+          <CardHeader>
+            <CardTitle id="classification-heading" role="heading" aria-level={2}>Clasificación de reportes</CardTitle>
+            <CardDescription>Elegí un color, escribí el nombre y usá + para agregar un estado al proyecto.</CardDescription>
+          </CardHeader>
+          <CardContent><div id="status-settings" /></CardContent>
+        </Card>
+      </section>
     </SettingsShell>
   );
 }
@@ -222,6 +232,10 @@ export function mountExports() {
 
 export function mountOptions() {
   mount(document.querySelector('#app'), <OptionsView />);
+  const root = createRoot(document.querySelector('#status-settings'));
+  return (project, onChange) => flushSync(() => root.render(
+    <StatusSettings key={project?.id || 'new'} project={project} onChange={onChange} />
+  ));
 }
 
 export function mountDrafts(onDelete) {
