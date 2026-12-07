@@ -8,7 +8,7 @@ Extensión local de Chrome Manifest V3 para guardar capturas comentadas por web 
 2. Activá **Feedback visual** desde el menú de extensiones o con **Opción + Mayús + V** en Mac y **Alt + Mayús + V** en los demás sistemas.
 3. Usá **Activar sesión** para empezar. En una web nueva, esto también crea su proyecto. Abrí **Configuración** desde el engranaje del panel y elegí dónde guardar los reportes. Si querés compartir el destino entre varias webs, ingresá sus URLs en el mismo proyecto, una por línea. Se agrupan por protocolo, host y puerto.
 4. Arrastrá el panel por el encabezado. Elegí **Elemento** para marcar con un clic, **Texto** para citar o **Área libre** para dibujar un rectángulo. Los cinco colores de **Próxima marca** se aplican desde la siguiente selección. Cada reporte conserva el color con el que se creó.
-5. Escribí el comentario, revisá la miniatura y elegí **Guardar reporte**. El PNG muestra el área visible completa, la marca y el comentario debajo de la página.
+5. Escribí el comentario y hacé clic en la miniatura para ampliar la captura con el comentario actual. Alterná **Ajustar** y **100 %** para leer los detalles; **Esc** vuelve al editor sin perder el texto. Después elegí **Guardar reporte**. El PNG muestra el área visible completa, la marca y el comentario debajo de la página.
 
 Configuración muestra la versión cargada en Chrome. Si aparece un aviso de actualización, recargá la extensión en `chrome://extensions` y actualizá Way.
 
@@ -24,7 +24,7 @@ El botón del ojo permite ocultar y mostrar las marcas. Si volvés a seleccionar
 
 Desactivá **Modo reporte** para hacer clic, escribir y navegar por la web con el panel a la vista. El panel sigue pausado al cambiar de página dentro del mismo origen y pestaña. Volvé a activar el interruptor para marcar otra selección.
 
-Los reportes se buscan por origen y ruta, sin query ni fragmento. Cuando cambia el contenido o un área anterior solo tiene coordenadas, **Reportes sin ubicación** permite leer el comentario y ver la captura original. Los reportes que otros colaboradores guardan en la misma carpeta aparecen al volver a la pestaña o reabrir el panel.
+Los reportes se buscan por origen y ruta, sin query ni fragmento. Cuando cambia el contenido o un área anterior solo tiene coordenadas, **Reportes sin ubicación** permite leer el comentario y ver la captura original. El historial está pensado para una persona, una PC y un perfil de Chrome. Los proyectos creados en otros perfiles tienen identidades diferentes: compartir una carpeta no garantiza ver sus reportes en el panel ni en Reportes. El índice en disco recorre los reportes de la carpeta.
 
 ## Sesiones y archivos
 
@@ -43,11 +43,15 @@ carpeta-del-proyecto/
 
 El nombre de cada reporte usa hasta 26 caracteres del comentario normalizado y un ID corto. Usa el UUID completo si el comentario queda sin caracteres aptos para el nombre. Al guardar, el panel muestra la ruta del reporte desde la carpeta de destino. El índice general agrupa por sesión y enlaza a su índice individual. Ambos permiten buscar por texto, web o ID. **Actualizar lista de reportes** vuelve a generar el índice general y los de cada sesión desde los reportes ya guardados. Para compartir todo sin conexión, copiá la carpeta del proyecto. También podés copiar solo la carpeta de una sesión y abrir su índice.
 
-Si falla la escritura, recuperá la captura y el comentario en **Borradores**. La lista y el borrado general se limitan al proyecto seleccionado. Elegí **Agregar proyecto** para ver todos los borradores. Cuando ya se inició la escritura, el reintento usa la carpeta, la sesión y el nombre de reporte originales.
+Al crear un reporte podés asignarle **Área de resolución** (Diseño en Figma o Desarrollo), **Prioridad** (Alta, Media o Baja) y **Tipo de issue** (Quality review o Change request). Para cambiar los valores disponibles, abrí **Configuración → Clasificación de reportes**, escribí el nombre, elegí un color y pulsá **+**. Podés cambiar el color desde la muestra junto a cada estado y eliminarlo con **×**. En proyectos existentes, los cambios se guardan al instante. Los chips aparecen en el listado y al abrir un marcador en la página. En **Reportes → Clasificar** podés actualizar reportes anteriores. Quitar una opción del proyecto conserva ese valor en los reportes que ya lo usan.
+
+Si falla la escritura, recuperá la captura y el comentario en **Borradores**. La lista y el borrado general se limitan al proyecto seleccionado. Elegí **Todos los proyectos** para ver todos los borradores. Cuando ya se inició la escritura, el reintento usa la carpeta, la sesión y el nombre de reporte originales. Antes de confirmar el JSON podés corregir el comentario y la clasificación al reintentar. Una vez confirmado el reporte, esos campos quedan fijos y el reintento solo completa la recuperación y el índice. Para reclasificarlo después, usá **Reportes → Clasificar**. En Borradores también podés ampliar la miniatura.
+
+Cada carpeta nueva contiene también `pendiente.json`, un registro auxiliar de recuperación. Conservá ese archivo al copiar una operación pendiente. Los reportes v1/v2 anteriores sin ese archivo siguen siendo compatibles. Si una operación quedó interrumpida, **Actualizar lista de reportes** completa las escrituras que ya tienen PNG estable; si todavía falta el PNG, reintentá desde Borradores. Los archivos pendientes o inválidos se identifican por su ruta en Reportes y en el índice, sin ocultar los demás reportes. La reclasificación conserva las notas agregadas a Markdown y se recupera con el mismo mecanismo.
 
 ## Exportar reportes a un agente
 
-Abrí **Exportaciones** desde el menú lateral y elegí el proyecto en el encabezado. La miniatura y el botón del ojo abren la captura original en otra pestaña. **Exportar todos** empieza con todo seleccionado y permite marcar reportes individuales o sesiones completas. Los índices en disco ofrecen los mismos controles. Para actualizar un índice anterior, usá **Actualizar lista de reportes** en Configuración.
+Abrí **Reportes** desde el menú lateral y elegí el proyecto en el encabezado. La miniatura y el botón del ojo abren la captura original en otra pestaña. Podés combinar los filtros de área de resolución, prioridad y tipo de issue con la búsqueda. La exportación comienza con los resultados visibles y permite ajustar los filtros y la selección por reporte o sesión. Los índices en disco ofrecen los mismos controles. Para actualizar un índice anterior, usá **Actualizar lista de reportes** en Configuración.
 
 La exportación abre un chat para toda la selección. **Una tarea** agrupa todos los reportes. Con **Una tarea por reporte**, el prompt le pide al agente proponer una tarea independiente por reporte y esperar que confirmes la creación y el inicio de las tareas y elijas el modelo. En esa opción, el selector junto a **Copiar** permite copiar todos los reportes o uno individual. Chrome y el sistema operativo pueden pedir confirmación antes de abrir una aplicación.
 
@@ -64,6 +68,10 @@ La exportación funciona desde Chrome sin instalar un proceso local. Cuando Chro
 ## Privacidad y metadatos
 
 El PNG oculta valores detectados en controles de formulario del documento principal. Los metadatos registran la URL sin query ni fragmento, la selección y el entorno. **Área libre** guarda sus coordenadas en el área visible y una referencia al elemento bajo el centro de la marca. Los reportes nuevos de elemento y área incluyen una huella para comprobar esa referencia al volver a la pantalla. Las selecciones de elemento y texto operan en el documento principal, donde el marco de un iframe se puede marcar como elemento. Se registra el build cuando la página lo declara mediante una etiqueta identificable.
+
+La máscara automática no cubre texto visible, rutas, iframes, Shadow DOM ni canvas. Revisá el PNG antes de compartir. Los borradores quedan en el almacenamiento del perfil hasta guardarlos o eliminarlos en Borradores. Eliminar un borrador no borra reportes publicados ni las copias de **Descargas/Feedback visual**; eliminá esas carpetas desde el sistema cuando corresponda.
+
+Los destinos antiguos de Native Messaging siguen disponibles en macOS y Linux con Python 3. Si los usás, actualizá también los archivos de `native/` y repetí `python3 native/instalar.py ID_DE_LA_EXTENSION`; el instalador registra la ruta del host actualizado; conservá esa carpeta en disco. Las carpetas nuevas se eligen con Chrome y no requieren host. Podés migrar el destino eligiendo la carpeta desde Configuración. Chrome 122 es el mínimo declarado; esta entrega está comprobada en Chrome 158 sobre macOS, sin validar versiones anteriores, Linux ni Windows.
 
 Consultá [PRUEBAS.md](./PRUEBAS.md) para ver los resultados y repetir las pruebas.
 
