@@ -69,7 +69,7 @@ export function setupExport(host = {}) {
     groups.push(group);
   }
   const selectReports = mountSelection(list, groups, document.querySelector('#session-meta') ? 'Toda la sesión' : 'Todo el proyecto',
-    items => { selected = items; resetProgress(); });
+    items => { selected = items; resetProgress(); }, host.observePreview);
   const showProjectControls = mountProjectControls(byId('project-menu'), byId('project-import'), path => {
     preferredRepository = path;
     projectChoices();

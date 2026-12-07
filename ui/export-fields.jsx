@@ -55,7 +55,7 @@ export function mountAgentMenu(container, select) {
   flushSync(() => root.render(<AgentMenu select={select} />));
 }
 
-export function mountSelection(container, groups, scope, onChange) {
+export function mountSelection(container, groups, scope, onChange, observePreview) {
   const root = createRoot(container);
   const records = groups.flatMap(group => group.records);
   function render(chosen) {
@@ -76,7 +76,7 @@ export function mountSelection(container, groups, scope, onChange) {
       {field(records, scope, scope)}
       {groups.map(group => <fieldset key={group.key}><legend>{field(group.records, group.title, group.title)}</legend>
         {group.records.map(item => <div key={item.id}>{field([item], item.comment, <>
-          <img alt="" loading="lazy" src={item.image || undefined} data-preview={item.id} /><span className="export-selection-comment">{item.comment}</span>
+          <img ref={observePreview} alt="" loading="lazy" src={item.image || undefined} data-preview={item.id} /><span className="export-selection-comment">{item.comment}</span>
         </>)}</div>)}
       </fieldset>)}
     </>));

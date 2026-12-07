@@ -75,6 +75,7 @@ async function load(project) {
   const exported = new Map();
   setupExport({
     selection: request,
+    observePreview: image => { if (image) observer.observe(image); },
     usesDownloads: !root,
     async prepare(items) {
       if (root) return;
