@@ -84,8 +84,8 @@ async function until(operation) {
   }
   throw new Error('Tiempo agotado');
 }
-async function shadow(way) {
-  const { root } = await way.call('DOM.getDocument', { depth: -1, pierce: true });
+async function shadow(tab) {
+  const { root } = await tab.call('DOM.getDocument', { depth: -1, pierce: true });
   const walk = (node) => {
     if (node.shadowRootType === 'closed' && find(node, child => child.attributes?.includes('panel-heading'))) return node;
     for (const sub of [...(node.children || []), ...(node.shadowRoots || [])]) {
@@ -97,27 +97,27 @@ async function shadow(way) {
 }
 const find = (node, predicate) => predicate(node) ? node : (node.children || []).map(child => find(child, predicate)).find(Boolean);
 const nodeText = node => !node ? '' : [node.nodeValue, ...(node.children || []).map(nodeText)].join('');
-async function click(way, x, y) {
-  await way.call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
-  await way.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+async function click(tab, x, y) {
+  await tab.call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await tab.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
 }
-async function drag(way, start, end) {
+async function drag(tab, start, end) {
   const [x, y] = start;
-  await way.call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
-  await way.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: end[0], y: end[1], button: 'left', buttons: 1 });
-  await way.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: end[0], y: end[1], button: 'left', clickCount: 1 });
+  await tab.call('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await tab.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: end[0], y: end[1], button: 'left', buttons: 1 });
+  await tab.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: end[0], y: end[1], button: 'left', clickCount: 1 });
 }
 const button = (root, label) => find(root, node => node.localName === 'button' && nodeText(node) === label);
 const sessionFolders = async folder => (await readdir(folder)).filter(name => SESSION_FOLDER.test(name));
 
-async function coords(way, node) {
-  const { model } = await way.call('DOM.getBoxModel', { backendNodeId: node.backendNodeId });
+async function coords(tab, node) {
+  const { model } = await tab.call('DOM.getBoxModel', { backendNodeId: node.backendNodeId });
   return [(model.content[0] + model.content[4]) / 2, (model.content[1] + model.content[5]) / 2];
 }
-async function panelSessionColor(way, state) {
-  const badge = find(await shadow(way), node => node.attributes?.includes(state));
-  const { object } = await way.call('DOM.resolveNode', { backendNodeId: badge.backendNodeId });
-  const { result } = await way.call('Runtime.callFunctionOn', {
+async function panelSessionColor(tab, state) {
+  const badge = find(await shadow(tab), node => node.attributes?.includes(state));
+  const { object } = await tab.call('DOM.resolveNode', { backendNodeId: badge.backendNodeId });
+  const { result } = await tab.call('Runtime.callFunctionOn', {
     objectId: object.objectId,
     functionDeclaration: "function(){return getComputedStyle(this,'::before').backgroundColor;}",
     returnByValue: true,
@@ -163,9 +163,9 @@ async function pixelEvidence(settings, id, baseline, field) {
     return {colors,comparison,mask,width,height};
   })()`);
 }
-async function closeEditor(way) {
-  await click(way, ...await coords(way, find(await shadow(way), node => node.attributes?.includes('panel-close'))));
-  const picker = await shadow(way);
+async function closeEditor(tab) {
+  await click(tab, ...await coords(tab, find(await shadow(tab), node => node.attributes?.includes('panel-close'))));
+  const picker = await shadow(tab);
   assert.match(nodeText(picker), /Marcar página/);
   assert.ok(find(picker, node => node.attributes?.includes('panel-editor')).attributes.includes('hidden'));
   const shield = find(picker, node => node.attributes?.some(attribute => attribute.split(' ').includes('shield')));
@@ -231,9 +231,9 @@ async function verifyStaleWorker(id, settings) {
   await until(() => evaluate(settings.call, "!!document.querySelector('#reload-notice [data-kind=error]')"));
   assert.match(await evaluate(settings.call, "document.querySelector('#reload-notice').textContent"), /0\.1\.0/);
   assert.equal(await evaluate(settings.call, "[...document.querySelectorAll('[data-ready]')].every(section=>section.hidden)"), true);
-  const way = await app.page(origin);
-  await until(() => evaluate(way.call, "!!document.querySelector('h1')"));
-  const root = await trigger(way, id);
+  const tab = await app.page(origin);
+  await until(() => evaluate(tab.call, "!!document.querySelector('h1')"));
+  const root = await trigger(tab, id);
   assert.match(nodeText(root), /Actualizá Feedback visual/);
   const picker = find(root, node => node.attributes?.includes('shield'));
   assert.ok(picker.attributes.includes('hidden'));
@@ -243,20 +243,20 @@ async function verifyStaleWorker(id, settings) {
 
 async function verifyReload(id, settings) {
   await until(() => evaluate(settings.call, "document.querySelector('#folder-name')?.textContent === 'Sin configurar'"));
-  const way = await app.page(origin);
-  await until(() => evaluate(way.call, "!!document.querySelector('h1')"));
-  const pageStart = await evaluate(way.call, 'performance.timeOrigin');
-  await way.call('Runtime.enable');
+  const tab = await app.page(origin);
+  await until(() => evaluate(tab.call, "!!document.querySelector('h1')"));
+  const pageStart = await evaluate(tab.call, 'performance.timeOrigin');
+  await tab.call('Runtime.enable');
   const exceptions = [];
   app.listeners.add(event => {
     if (event.method === 'Runtime.exceptionThrown') exceptions.push(JSON.stringify(event.params));
   });
-  await trigger(way, id);
-  const [x, y] = await evaluate(way.call, "(()=>{const r=document.querySelector('h1').getBoundingClientRect();return [r.x+20,r.y+r.height/2];})()");
-  await click(way, x, y);
-  await until(async () => nodeText(await shadow(way)).includes('Nuevo reporte'));
+  await trigger(tab, id);
+  const [x, y] = await evaluate(tab.call, "(()=>{const r=document.querySelector('h1').getBoundingClientRect();return [r.x+20,r.y+r.height/2];})()");
+  await click(tab, x, y);
+  await until(async () => nodeText(await shadow(tab)).includes('Nuevo reporte'));
   const comment = 'Borrador antes de recargar';
-  await way.call('Input.insertText', { text: comment });
+  await tab.call('Input.insertText', { text: comment });
   await until(async () => (await optionsData(settings)).some(draft => draft.comment === comment));
 
   const manager = await app.page('chrome://extensions/');
@@ -267,7 +267,7 @@ async function verifyReload(id, settings) {
   const hasWorker = async () => (await app.send('Target.getTargets')).targetInfos.find(target =>
     target.type === 'service_worker' && target.url === 'chrome-extension://' + id + '/worker.js');
   async function invalidate() {
-    await app.send('Target.activateTarget', { targetId: way.targetId });
+    await app.send('Target.activateTarget', { targetId: tab.targetId });
     const formerWorker = await until(hasWorker);
     await evaluate(manager.call, `chrome.developerPrivate.reload(${JSON.stringify(id)})`);
     await until(async () => (await hasWorker())?.targetId !== formerWorker.targetId);
@@ -275,32 +275,32 @@ async function verifyReload(id, settings) {
 
   await invalidate();
 
-  const oldPanel = await shadow(way);
+  const oldPanel = await shadow(tab);
   if (oldPanel) {
     const field = find(oldPanel, node => node.localName === 'textarea');
     try {
-      const { object } = await way.call('DOM.resolveNode', { backendNodeId: field.backendNodeId });
-      await way.call('Runtime.callFunctionOn', {
+      const { object } = await tab.call('DOM.resolveNode', { backendNodeId: field.backendNodeId });
+      await tab.call('Runtime.callFunctionOn', {
         objectId: object.objectId,
         functionDeclaration: "function(){this.dispatchEvent(new Event('input',{bubbles:true}));}",
       });
     } catch (error) {
-      if (await shadow(way)) throw error;
+      if (await shadow(tab)) throw error;
     }
   }
 
   assert.ok(!exceptions.some(message => message.includes('Extension context invalidated')), 'El panel anterior dejó escapar un error de Chrome');
-  await until(async () => !(await shadow(way)));
+  await until(async () => !(await shadow(tab)));
   const reopened = await app.page('chrome-extension://' + id + '/drafts.html');
   await until(() => evaluate(reopened.call, "document.querySelector('#draft-count')?.textContent === '1 borrador pendiente.'"));
   assert.deepEqual((await optionsData(reopened)).map(draft => draft.comment), [comment]);
 
-  const root = await trigger(way, id);
+  const root = await trigger(tab, id);
   assert.match(nodeText(root), /Marcar página/);
-  assert.equal(await evaluate(way.call, 'performance.timeOrigin'), pageStart);
+  assert.equal(await evaluate(tab.call, 'performance.timeOrigin'), pageStart);
 
   await invalidate();
-  await until(async () => !(await shadow(way)));
+  await until(async () => !(await shadow(tab)));
   assert.ok(!exceptions.some(message => message.includes('Extension context invalidated')));
   console.log('Recarga real: borrador conservado, panel reabierto sin recargar la página y limpieza aun sin interacción');
 }
@@ -741,27 +741,27 @@ async function verifyExtension(id, settings) {
     app = startChrome();
     const reloaded = await app.send('Extensions.loadUnpacked', { path });
     assert.equal(reloaded.id, id);
-    const restartedWay = await app.page(origin);
-    await until(() => evaluate(restartedWay.call, "location.pathname==='/login' && !!document.querySelector('h1')"));
+    const restartedTab = await app.page(origin);
+    await until(() => evaluate(restartedTab.call, "location.pathname==='/login' && !!document.querySelector('h1')"));
     const successToast = (root, reportSlug = '') => find(root, node =>
       node.attributes?.includes('data-sonner-toast') && node.attributes.includes('success') &&
       nodeText(node).includes(reportSlug));
     async function captureAndSave(comment) {
-      const heading = await evaluate(restartedWay.call, `document.querySelector('h1').getBoundingClientRect().toJSON()`);
-      await click(restartedWay, heading.x + 20, heading.y + heading.height / 2);
+      const heading = await evaluate(restartedTab.call, `document.querySelector('h1').getBoundingClientRect().toJSON()`);
+      await click(restartedTab, heading.x + 20, heading.y + heading.height / 2);
       const selection = await until(async () => {
-        const panel = await shadow(restartedWay);
+        const panel = await shadow(restartedTab);
         return /Nuevo reporte|Esta selección ya tiene reportes/.test(nodeText(panel)) && panel;
       });
       if (nodeText(selection).includes('Esta selección ya tiene reportes')) {
-        await click(restartedWay, ...await coords(restartedWay, button(selection, 'Crear otro reporte')));
+        await click(restartedTab, ...await coords(restartedTab, button(selection, 'Crear otro reporte')));
       }
-      await until(async () => nodeText(await shadow(restartedWay)).includes('Nuevo reporte'));
-      await restartedWay.call('Input.insertText', { text: comment });
-      await click(restartedWay, ...await coords(restartedWay, button(await shadow(restartedWay), 'Guardar reporte')));
+      await until(async () => nodeText(await shadow(restartedTab)).includes('Nuevo reporte'));
+      await restartedTab.call('Input.insertText', { text: comment });
+      await click(restartedTab, ...await coords(restartedTab, button(await shadow(restartedTab), 'Guardar reporte')));
       const reportSlug = reportFolderName(comment, '00000000-0000-4000-8000-000000000000').split('--')[0];
       const saved = await until(async () => {
-        const panel = await shadow(restartedWay);
+        const panel = await shadow(restartedTab);
         return successToast(panel, reportSlug) && panel;
       });
       assert.match(nodeText(successToast(saved, reportSlug)), /^Reporte guardadoreportes-b\/sesion-.*\//);
@@ -770,18 +770,18 @@ async function verifyExtension(id, settings) {
       assert.match(nodeText(saved), /Marcar página/);
       assert.ok(!find(saved, node => node.attributes?.includes('shield')).attributes.includes('hidden'));
     }
-    await trigger(restartedWay, id);
+    await trigger(restartedTab, id);
     await captureAndSave('Guardado de un clic después de reiniciar Chrome');
     await captureAndSave('Segundo reporte sin cerrar el panel');
     assert.deepEqual(await sessionFolders(destB), [sessionB]);
     assert.equal((await readdir(join(destB, sessionB))).filter(name => name !== 'index.html').length, 3);
     console.log('Dos reportes guardados de forma consecutiva con una sola activación del panel');
-    assert.equal(await panelSessionColor(restartedWay, 'active'), 'rgb(21, 128, 61)');
-    await click(restartedWay, ...await coords(restartedWay, button(await shadow(restartedWay), 'Finalizar sesión')));
-    await until(async () => nodeText(await shadow(restartedWay)).includes('Sesión finalizada'));
-    assert.equal(await panelSessionColor(restartedWay, 'finished'), 'rgb(190, 18, 60)');
-    await click(restartedWay, ...await coords(restartedWay, button(await shadow(restartedWay), 'Activar sesión')));
-    await until(async () => nodeText(await shadow(restartedWay)).includes('Sesión activa'));
+    assert.equal(await panelSessionColor(restartedTab, 'active'), 'rgb(21, 128, 61)');
+    await click(restartedTab, ...await coords(restartedTab, button(await shadow(restartedTab), 'Finalizar sesión')));
+    await until(async () => nodeText(await shadow(restartedTab)).includes('Sesión finalizada'));
+    assert.equal(await panelSessionColor(restartedTab, 'finished'), 'rgb(190, 18, 60)');
+    await click(restartedTab, ...await coords(restartedTab, button(await shadow(restartedTab), 'Activar sesión')));
+    await until(async () => nodeText(await shadow(restartedTab)).includes('Sesión activa'));
     assert.deepEqual(await sessionFolders(destB), [sessionB]);
     await captureAndSave('Nuevo reporte después de cerrar la sesión');
     assert.equal((await sessionFolders(destB)).length, 2);
@@ -792,10 +792,10 @@ async function verifyExtension(id, settings) {
     assert.match(scoped, /Guardado de un clic después de reiniciar Chrome/);
     assert.match(scoped, /Segundo reporte sin cerrar el panel/);
     assert.doesNotMatch(scoped, /Nuevo reporte después de cerrar la sesión/);
-    const toastPanel = await shadow(restartedWay);
+    const toastPanel = await shadow(restartedTab);
     const toaster = find(toastPanel, node => node.attributes?.includes('data-sonner-toaster'));
-    const { object: toastObject } = await restartedWay.call('DOM.resolveNode', { backendNodeId: toaster.backendNodeId });
-    const { result: toastStyle } = await restartedWay.call('Runtime.callFunctionOn', {
+    const { object: toastObject } = await restartedTab.call('DOM.resolveNode', { backendNodeId: toaster.backendNodeId });
+    const { result: toastStyle } = await restartedTab.call('Runtime.callFunctionOn', {
       objectId: toastObject.objectId,
       functionDeclaration: 'function () { const css = getComputedStyle(this); return [css.position, css.fontFamily]; }',
       returnByValue: true,
@@ -803,7 +803,7 @@ async function verifyExtension(id, settings) {
     assert.equal(toastStyle.value[0], 'fixed');
     assert.match(toastStyle.value[1], /Feedback Geist/);
     await until(async () => {
-      const panel = await shadow(restartedWay);
+      const panel = await shadow(restartedTab);
       return panel && !successToast(panel) && nodeText(panel).includes('Marcar página');
     });
     console.log('Notificación temporal de guardado con ruta, sin ocupar el mensaje del selector');
