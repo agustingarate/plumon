@@ -109,3 +109,19 @@
 @keyframes feedback-alert-out {
   to { opacity: 0; transform: translateY(-.2rem); }
 }
+
+.status-chip {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 1.5rem;
+  gap: .35rem;
+  padding: .15rem .55rem;
+  color: color-mix(in srgb, var(--status-color) 44%, #16181b);
+  background: color-mix(in srgb, var(--status-color) 11%, white);
+  border-color: color-mix(in srgb, var(--status-color) 29%, white);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.status-chip > svg { flex: none; stroke-width: 2.2; }
+.report-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-block: .4rem; }
