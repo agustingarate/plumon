@@ -1,3 +1,5 @@
 node_modules/
 __pycache__/
 /.impeccable/hook.cache.json
+
+dist/
