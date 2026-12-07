@@ -82,3 +82,19 @@ El panel y Configuración renderizan componentes de React instalados desde el re
 Para editar la interfaz, ejecutá `npm ci` y `npm run build:ui` desde la raíz. La skill oficial de shadcn está instalada en `.agents/skills/shadcn`. [Componentes de shadcn/ui](https://ui.shadcn.com/docs/components) · [Licencia de shadcn/ui](./extension/SHADCN-LICENSE) · [Licencia de Geist](./extension/assets/GEIST-LICENSE)
 
 El símbolo de ChatGPT pertenece a OpenAI. [Guía de marca de OpenAI](https://openai.com/brand/)
+
+## Desarrollo y entrega
+
+Requisitos comprobados: Node 24.19.0, npm con el lockfile del proyecto y Python 3.14. `ui/` contiene fuentes React y estilos. `extension/` contiene el runtime y nueve artefactos generados por `npm run build:ui` (seis JS/CSS y tres recursos de Geist). `extension/report.js` conserva el formato JSON v1/v2: v2 agrega sesión y geometría del comentario; la clasificación es opcional. El registro `pendiente.json` no cambia esa versión. JSON y Markdown tienen un presupuesto de lectura de 256 KiB por archivo en ambos destinos; el registro auxiliar admite 640 KiB. Un Markdown mayor puede conservarse y leerse fuera de la extensión, pero su reclasificación se rechaza sin truncar notas.
+
+```sh
+npm ci
+npm run build:ui
+npm test
+npm run test:chrome
+npm run test:way        # requiere Way en localhost:3000
+npm run verify:build   # copia limpia, npm ci --offline, compara 9 generados y ZIP
+npm run package
+```
+
+`verify:build` incluye los archivos locales nuevos de ui, extension, native, tests y scripts; no depende de que estén en Git. La caché de npm debe tener las dependencias del lockfile para la instalación offline. El ZIP determinista se crea en `dist/feedback-visual-0.9.6.zip` e incluye extension, native y las guías de uso y pruebas. Antes de entregar: regenerá la UI, ejecutá las pruebas, comprobá la copia limpia y revisá `git status` para incluir los archivos nuevos al versionar. Las suites de Chrome requieren un navegador que exponga las operaciones de extensiones de CDP; no equivalen a soporte verificado en Chrome 122.

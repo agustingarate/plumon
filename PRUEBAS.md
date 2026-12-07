@@ -92,3 +92,38 @@ node tests/chrome-way.mjs --reload
 La suite de Chrome usa un perfil temporal, Way en el puerto 3000 y una versión de Chrome que exponga `Extensions.triggerAction` en DevTools. El perfil de prueba debe poder abrir el inicio de sesión de Way. El modo `--native` usa Python 3, registra el proceso solo en ese perfil y concede previamente el permiso opcional en una copia temporal del manifiesto. La suite imprime la carpeta temporal con los PNG y los reportes de prueba.
 
 En una instalación propia, cargar la extensión, elegir el destino y aceptar el permiso de Chrome son acciones iniciales en el navegador. El permiso de Native Messaging se acepta al configurar esa modalidad.
+
+## Ejecución vigente · 28 de noviembre de 2026
+
+Los apartados anteriores conservan resultados históricos. Para esta entrega se usa Node 24.19.0, Python 3.14 y Chrome 158.0.8127.37 en macOS. Los contratos de almacenamiento ejecutan el adaptador del navegador simulado y el host Python real mediante Native Messaging. Interrumpen después de cada escritura, reabren el destino y reintentan con cambios; verifican coherencia del PNG, Markdown y JSON, conservación de notas y entradas inválidas junto a válidas. Se prueba también el fallo previo a escribir JSON de la reclasificación y los errores y plazos del cliente CDP.
+
+```sh
+npm ci
+npm run build:ui
+node --test tests/*.test.mjs
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+node tests/chrome-history.mjs
+node tests/chrome-history.mjs --native
+node tests/chrome-export.mjs
+node tests/chrome-export-settings.mjs
+node tests/chrome-way.mjs
+node tests/chrome-way.mjs --native
+node tests/chrome-way.mjs --stale
+node tests/chrome-way.mjs --reload
+npm run verify:build
+npm run package
+```
+
+`npm test`, `npm run test:chrome` y `npm run test:way` agrupan esos comandos. `FEEDBACK_TEST_CHROME` permite elegir el ejecutable. CDP impone 20 segundos por comando, configurables con `FEEDBACK_TEST_CDP_TIMEOUT_MS`; informa método, sesión y ruta del log. El cierre forzado tiene un plazo adicional de cinco segundos. `verify:build` instala desde lockfile en una copia temporal sin node_modules, incluye archivos nuevos sin versionar, comprueba nueve generados, ejecuta contratos y Python y compara dos ZIP byte por byte. Las descargas, perfiles, reportes y registros de pruebas quedan en carpetas temporales; los enlaces a agentes se interceptan.
+
+Las pruebas del visor comparan el PNG ampliado con la composición de resolución completa y comentario recién editado, sin esperar el debounce de la miniatura. Verifican Ajustar/100 %, cierre con Esc, texto conservado y devolución del foco en el panel; incluyen capturas de escritorio y de 320 px. En Borradores se verifica el mismo comentario tras cerrar y guardar.
+
+Incidencias conservadas: el primer intento de historial dentro del sandbox falló con `listen EPERM 127.0.0.1`; la ejecución con permisos de servidor local pasó. La primera ejecución con el visor detectó foco tardío después de Esc y el cierre de Borradores; ambos se corrigieron antes de repetir. Otra ejecución de exportaciones falló al esperar las cuatro opciones del menú de agentes (`exports.html` del perfil temporal, log de consola conservado en esta tarea); la repetición aislada pasó en `feedback-shell-fuxSbn`. La revisión independiente anterior del 28/11 había registrado un falso negativo al muestrear un solo píxel del correo ficticio de Way antes de mover el panel; no se borra ese antecedente.
+
+Quedan fuera de la validación automatizada los permisos manuales en una carpeta de uso, la apertura opcional del gestor con `--native --reveal`, la entrega efectiva a agentes/Figma, otros sistemas operativos y Chrome anterior a 158. El alcance de esta entrega es una sola persona en una PC y un perfil; no prueba coordinación entre perfiles.
+
+### Resultado de esta implementación
+
+Pasaron 8/8 pruebas Node y 1/1 Python; las dos suites de historial (File System Access y Native Messaging), las dos de exportación y las cuatro variantes de Way (estándar, native, stale y reload). Way estándar y nativo volvieron a dar la máscara esperada en esta ejecución; no fue necesario modificar ese muestreo. La exportación que había fallado en el menú de agentes pasó al ejecutarse aislada.
+
+La copia limpia necesitó incluir `tsconfig.json`, además de los archivos nuevos: el primer intento lo omitió y esbuild no pudo resolver los alias de los componentes. Se corrigió la lista de fuentes del verificador. La ejecución posterior con `npm ci --offline` reprodujo los nueve artefactos y el ZIP byte por byte. El paquete incluye `classification.js`, `drafts.html`, `drafts.js` y el host actualizado, y comprueba las referencias locales antes de generarse. No se modificaron reportes reales ni se abrieron tareas en agentes o Figma.
