@@ -47,7 +47,7 @@ const isolateSonnerStyles = {
   },
 };
 
-const directory = await mkdtemp(join(tmpdir(), 'feedback-visual-index-'));
+const directory = await mkdtemp(join(tmpdir(), 'plumon-index-'));
 try {
   const entry = join(directory, 'index.cjs');
   await build({ ...settings, entryPoints: ['ui/index-view.jsx'], outfile: entry, platform: 'node', format: 'cjs', target: 'node22' });

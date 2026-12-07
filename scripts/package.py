@@ -20,7 +20,7 @@ def package(output=None):
             if ':' not in reference and not reference.startswith('#') and not (source.parent / reference.split('?')[0]).is_file():
                 raise ValueError(f'Recurso ausente: {source.name} → {reference}')
     version = json.loads((extension / 'manifest.json').read_text())['version']
-    output = output or ROOT / 'dist' / f'feedback-visual-{version}.zip'
+    output = output or ROOT / 'dist' / f'plumon-{version}.zip'
     output.parent.mkdir(parents=True, exist_ok=True)
     files = [ROOT / 'README.md', ROOT / 'PRUEBAS.md']
     files += [p for directory in ('extension', 'native') for p in (ROOT / directory).rglob('*')

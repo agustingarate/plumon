@@ -27,7 +27,7 @@ try {
   run('python3', ['scripts/package.py'], project);
   run('python3', ['scripts/package.py'], clean);
   const version = JSON.parse(await readFile(join(project, 'extension/manifest.json'))).version;
-  const zip = 'dist/feedback-visual-' + version + '.zip';
+  const zip = 'dist/plumon-' + version + '.zip';
   assert.deepEqual(await readFile(join(project, zip)), await readFile(join(clean, zip)), 'Paquete no reproducible');
   console.log('Copia limpia: nueve generados idénticos, contratos y paquete ZIP reproducibles.');
 } finally { await rm(clean, { recursive: true, force: true }); }
