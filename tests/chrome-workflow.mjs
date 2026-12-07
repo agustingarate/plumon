@@ -234,7 +234,7 @@ async function verifyStaleWorker(id, settings) {
   const tab = await app.page(origin);
   await until(() => evaluate(tab.call, "!!document.querySelector('h1')"));
   const root = await trigger(tab, id);
-  assert.match(nodeText(root), /Actualizá Feedback visual/);
+  assert.match(nodeText(root), /Actualizá Plumon/);
   const picker = find(root, node => node.attributes?.includes('shield'));
   assert.ok(picker.attributes.includes('hidden'));
   assert.equal((await optionsData(settings)).length, 0);
@@ -334,7 +334,7 @@ async function verifyExtension(id, settings) {
     return icon.attributes[icon.attributes.indexOf('class') + 1];
   });
   assert.equal(new Set(modeIcons).size, 3);
-  const card = find(root, node => node.attributes?.includes('Feedback visual') && node.attributes?.includes('card'));
+  const card = find(root, node => node.attributes?.includes('Plumon') && node.attributes?.includes('card'));
   const { object: cardObject } = await tab.call('DOM.resolveNode', { backendNodeId: card.backendNodeId });
   const { result: cardStyles } = await tab.call('Runtime.callFunctionOn', {
     objectId: cardObject.objectId,

@@ -64,7 +64,7 @@ chrome.action.onClicked.addListener(async tab => {
     await Promise.allSettled([
       chrome.action.setBadgeText({ tabId: tab.id, text: '!' }),
       chrome.action.setBadgeBackgroundColor({ tabId: tab.id, color: '#9b352a' }),
-      chrome.action.setTitle({ tabId: tab.id, title: 'Abrí una página HTTP o HTTPS y volvé a activar Feedback visual.' }),
+      chrome.action.setTitle({ tabId: tab.id, title: 'Abrí una página HTTP o HTTPS y volvé a activar Plumon.' }),
     ]);
   }
 });

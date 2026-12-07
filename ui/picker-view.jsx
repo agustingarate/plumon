@@ -59,7 +59,7 @@ function MarkPalette({ initialColor, onColorChange }) {
 
 function PickerView({ initialMode, initialColor, paused, onModeChange, onColorChange }) {
   return (
-    <Card className="panel gap-3 py-3 shadow-lg" role="region" aria-label="Feedback visual">
+    <Card className="panel gap-3 py-3 shadow-lg" role="region" aria-label="Plumon">
       <CardHeader id="panel-head" className="panel-head flex items-center gap-2 px-3">
         <div className="grip text-muted-foreground" tabIndex={0} role="group" title="Arrastrar panel"
           aria-label="Arrastrá el panel o movelo con las flechas">
@@ -121,7 +121,7 @@ export function mountPickerView(container, props) {
     <>
       <PickerView {...props} />
       <Toaster theme="light" position="bottom-right" duration={4000} visibleToasts={1} richColors
-        hotkey={[]} customAriaLabel="Notificaciones de Feedback visual" dir="ltr" />
+        hotkey={[]} customAriaLabel="Notificaciones de Plumon" dir="ltr" />
     </>,
   ));
   return {
