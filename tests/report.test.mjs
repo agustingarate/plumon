@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pageCapture, pageReports, publishReport, publicUrl, rebuildIndex, zonedDate } from '../extension/report.js';
+import { pageCapture, pageReports, projectReports, publishReport, publicUrl, rebuildIndex, zonedDate } from '../extension/report.js';
 
 class Directory {
   kind = 'directory';
@@ -149,3 +149,31 @@ test('agrupa un reporte de área en su sesión junto al índice de reportes ante
   await assert.rejects(pageCapture(folder, 'way', 'http://localhost:3000/otra', nextId, path));
   await assert.rejects(pageCapture(folder, 'way', draft.details.url, nextId, '../' + name));
 });
+
+// Reopen each destination between failure and retry, as after a worker restart.
+for (const destination of ['browser', 'native']) {
+  test(destination + ': contratos de lectura con reportes inválidos', { timeout: 60000 }, async () => {
+    const { nativeFixture, interruptWrites } = await import('./native-destination.mjs');
+    const fixture = destination === 'native' ? await nativeFixture() : null;
+    // Browser fixture must retain handles between sessions too.
+    const fresh = async () => {
+      if (fixture) return fixture.folder();
+      const directory = new Directory('reports');
+      return operation => operation(directory);
+    };
+    try {
+      const run = await fresh();
+      await run(dir => publishReport(dir, draft));
+      const invalid = '57a587dd-6d8c-4d22-aa3b-6b7f7df04b54';
+      const { writeFile, makeReport } = await import('../extension/report.js');
+      for (const contents of ['{invalid', JSON.stringify({ ...makeReport(draft), id: invalid, date: { iso: 123 } }), ' '.repeat(256 * 1024 + 1)]) {
+        await run(async dir => writeFile(await dir.getDirectoryHandle(invalid, { create: true }), 'reporte.json', contents));
+        const records = await run(dir => projectReports(dir, 'way'));
+        assert.equal(records.length, 1);
+        assert.equal(records.issues[0].path, invalid);
+        await run(dir => publishReport(dir, draft));
+        assert.ok((run.readIndex ? await run.readIndex() : await run(dir => read(dir, 'index.html'))).includes(invalid));
+      }
+    } finally { await fixture?.close(); }
+  });
+}

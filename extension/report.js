@@ -5,6 +5,7 @@ import { isReportFolder, matchesReportFolder, SESSION_FOLDER, shortId } from './
 export const COMMENT_LIMIT = 4000;
 const REPORT_VERSION = 1;
 const INDEX_SIGNATURE = '<!-- feedback-visual:index -->';
+export const TEXT_LIMIT = 256 * 1024;
 const FILES = { png: 'captura.png', markdown: 'reporte.md', json: 'reporte.json' };
 
 export function publicUrl(value) {
@@ -236,7 +237,7 @@ ${settings ? '}' : ''}`;
   const body = `<section data-history data-exports="${settings ? '' : (globalThis.chrome?.runtime?.getURL?.('exports.html') || '')}" data-project="${html(projectId ?? sessionReport?.project?.id ?? sorted.find(report => report.project?.id)?.project.id ?? '')}">
 <header>${settings ? '' : '<h1>' + pageTitle + '</h1>'}${sessionMeta}${backLink}<div class="index-tools">${indexSearch}${sorted.length ? exportButton('many', 'Exportar todos') : ''}</div></header>
 <p class="count" role="status" id="count">${sorted.length ? sorted.length + (sorted.length === 1 ? ' reporte' : ' reportes') : 'Todavía no hay reportes.'}</p>
-${sections}</section>${indexExportDialog}`;
+${reports.issues?.length ? '<aside role="status"><p>Archivos pendientes o inválidos:</p><ul>' + reports.issues.map(issue => '<li>' + html(issue.path) + ': ' + html(issue.error) + '</li>').join('') + '</ul></aside>' : ''}${sections}</section>${indexExportDialog}`;
   return { body, styles, pageTitle };
 }
 
@@ -265,27 +266,41 @@ export async function writeFile(folder, name, content) {
   }
 }
 
+async function readText(folder, file, limit = TEXT_LIMIT) {
+  const value = await (await folder.getFileHandle(file)).getFile();
+  if (value.size > limit) throw Object.assign(new Error(file + ' supera el límite de lectura.'), { name: 'ReportDataError' });
+  return value.text();
+}
+
+function validDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+}
+
+function validReport(report, name, sessionName) {
+  return report && [1, 2].includes(report.schemaVersion) && matchesReportFolder(name, report.id) &&
+    typeof report.comment === 'string' && typeof report.url === 'string' && validDate(report.date?.iso) &&
+    ['text', 'dom', 'area'].includes(report.selection?.kind) &&
+    (sessionName ? report.session?.directory === sessionName && REPORT_ID.test(report.session.id) &&
+      validDate(report.session.startedAt?.iso) && typeof report.project?.name === 'string' : !report.session);
+}
+
 async function readCompletedReport(folder, name, sessionName, expectedId, include) {
   try {
-    const json = await (await folder.getFileHandle(FILES.json)).getFile();
-    const report = JSON.parse(await json.text());
-    if (!report || ![1, 2].includes(report.schemaVersion) || !matchesReportFolder(name, report.id) ||
-        typeof report.comment !== 'string' || typeof report.url !== 'string' || !Number.isFinite(Date.parse(report.date?.iso)) ||
-        !['text', 'dom', 'area'].includes(report.selection?.kind)) return null;
-    if (expectedId && report.id !== expectedId) {
-      throw new Error('Esa carpeta de reporte ya contiene otro identificador.');
-    }
-    if (sessionName && (report.session?.directory !== sessionName || !REPORT_ID.test(report.session.id) ||
-        !Number.isFinite(Date.parse(report.session.startedAt?.iso)) || typeof report.project?.name !== 'string')) return null;
-    if (!sessionName && report.session) return null;
+    const report = JSON.parse(await readText(folder, FILES.json));
+    if (!validReport(report, name, sessionName)) throw Object.assign(new Error('Formato de reporte inválido.'), { name: 'ReportDataError' });
+    if (expectedId && report.id !== expectedId) throw new Error('Esa carpeta de reporte ya contiene otro identificador.');
     if (include && !include(report)) return null;
     const png = await (await folder.getFileHandle(FILES.png)).getFile();
     const markdown = await (await folder.getFileHandle(FILES.markdown)).getFile();
     await pngDimensions(png);
-    return markdown.size ? report : null;
+    if (!markdown.size) throw Object.assign(new Error('reporte.md está vacío.'), { name: 'ReportDataError' });
+    return report;
   } catch (error) {
-    if (['NotFoundError', 'TypeMismatchError', 'SyntaxError'].includes(error.name) ||
-        error.message === 'Chrome no devolvió una captura PNG válida.' || error.message === 'La captura está vacía.') return null;
+    if (['NotFoundError', 'TypeMismatchError', 'SyntaxError', 'ReportDataError'].includes(error.name) ||
+        error.message === 'Chrome no devolvió una captura PNG válida.' || error.message === 'La captura está vacía.') {
+      issues.push({ path: [sessionName, name].filter(Boolean).join('/'), error: error.message });
+      return null;
+    }
     throw error;
   }
 }
@@ -302,11 +317,11 @@ export async function assertIndexTarget(folder) {
   throw Object.assign(new Error('La carpeta ya tiene otro index.html. Elegí una carpeta dedicada.'), { name: 'IndexConflictError' });
 }
 
-async function collectSessionReports(folder, sessionName, include) {
+async function collectSessionReports(folder, sessionName, include, issues = []) {
   const reports = [];
   for await (const [name, entry] of folder.entries()) {
     if (entry.kind !== 'directory' || !isReportFolder(name)) continue;
-    const report = await readCompletedReport(entry, name, sessionName, undefined, include);
+    const report = await readCompletedReport(entry, name, sessionName, undefined, include, issues);
     if (report) reports.push({ ...report, relativePath: name });
   }
   return reports;
@@ -315,6 +330,7 @@ async function collectSessionReports(folder, sessionName, include) {
 // Read the same completed reports used by the offline indexes, without rewriting files.
 export async function projectReports(folder, projectId, url) {
   const reports = [];
+  reports.issues = [];
   const include = report => (!url || report.url === url) && (!report.project?.id || report.project.id === projectId);
   const add = (report, relativePath) => {
     reports.push({ ...report, relativePath });
@@ -322,9 +338,9 @@ export async function projectReports(folder, projectId, url) {
   for await (const [name, entry] of folder.entries()) {
     if (entry.kind !== 'directory') continue;
     if (SESSION_FOLDER.test(name)) {
-      for (const report of await collectSessionReports(entry, name, include)) add(report, name + '/' + report.relativePath);
+      for (const report of await collectSessionReports(entry, name, include, reports.issues)) add(report, name + '/' + report.relativePath);
     } else if (REPORT_ID.test(name)) {
-      const report = await readCompletedReport(entry, name, undefined, undefined, include);
+      const report = await readCompletedReport(entry, name, undefined, undefined, include, reports.issues);
       if (report) add(report, name);
     }
   }
@@ -355,15 +371,16 @@ export async function pageCapture(folder, projectId, url, id, path) {
 export async function rebuildIndex(folder) {
   await assertIndexTarget(folder);
   const reports = [];
+  reports.issues = [];
   const sessions = [];
   for await (const [name, entry] of folder.entries()) {
     if (entry.kind !== 'directory') continue;
     if (SESSION_FOLDER.test(name)) {
       const hasIndex = await assertIndexTarget(entry);
-      const group = await collectSessionReports(entry, name);
+      const group = await collectSessionReports(entry, name, undefined, reports.issues);
       if (group.length || hasIndex) sessions.push({ name, entry, group });
     } else if (REPORT_ID.test(name)) {
-      const report = await readCompletedReport(entry, name);
+      const report = await readCompletedReport(entry, name, undefined, undefined, undefined, reports.issues);
       if (report) reports.push({ ...report, relativePath: name });
     }
   }
