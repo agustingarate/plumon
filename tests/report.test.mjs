@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { pageCapture, pageReports, projectReports, publishReport, publicUrl, rebuildIndex, zonedDate } from '../extension/report.js';
+import { pageCapture, pageReports, projectReports, updateClassification, publishReport, publicUrl, rebuildIndex, zonedDate } from '../extension/report.js';
 
 class Directory {
   kind = 'directory';
@@ -148,6 +148,34 @@ test('agrupa un reporte de área en su sesión junto al índice de reportes ante
   await assert.rejects(pageCapture(folder, 'otro', draft.details.url, nextId, path));
   await assert.rejects(pageCapture(folder, 'way', 'http://localhost:3000/otra', nextId, path));
   await assert.rejects(pageCapture(folder, 'way', draft.details.url, nextId, '../' + name));
+});
+
+test('reclasifica un reporte anterior, conserva sus notas y reintenta un guardado interrumpido', async () => {
+  const folder = new Directory('reportes');
+  await publishReport(folder, draft);
+  const [record] = await projectReports(folder, 'way');
+  const dir = await folder.getDirectoryHandle(id);
+  const original = await read(dir, 'reporte.md');
+  const writer = await (await dir.getFileHandle('reporte.md')).createWritable();
+  await writer.write(original + '\nNota del equipo.');
+  await writer.close();
+
+  const values = { source: 'Diseño (Figma)', priority: 'Alta', issueType: 'Control <visual>' };
+  folder.fail.file = 'reporte.json';
+  await assert.rejects(updateClassification(folder, 'way', record, values), /Fallo simulado/);
+  folder.fail.file = null;
+  await updateClassification(folder, 'way', record, values);
+  assert.deepEqual(JSON.parse(await read(dir, 'reporte.json')).classification, values);
+  const markdown = await read(dir, 'reporte.md');
+  assert.equal(markdown.match(/## Clasificación/g).length, 1);
+  assert.match(markdown, /Control <visual>/);
+  assert.ok(markdown.endsWith('Nota del equipo.'));
+  assert.ok((await read(folder, 'index.html')).includes('Control &lt;visual&gt;'));
+
+  await assert.rejects(updateClassification(folder, 'way', record, {}), /otra pestaña/);
+  const [latest] = await projectReports(folder, 'way');
+  await updateClassification(folder, 'way', latest, {});
+  assert.equal(await read(dir, 'reporte.md'), original + '\nNota del equipo.');
 });
 
 // Reopen each destination between failure and retry, as after a worker restart.

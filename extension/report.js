@@ -315,13 +315,14 @@ async function writeOperation(folder, operation) {
 async function finishOperation(folder, operation) {
   await writeFile(folder, FILES.markdown, operation.markdown);
   await writeFile(folder, FILES.json, JSON.stringify(operation.report, null, 2) + '\n');
-  await writeFile(folder, JOURNAL, '{"done":true}\n');
+  await writeFile(folder, JOURNAL, JSON.stringify(operation.kind === 'classification'
+    ? { done: true, indexPending: true, beforeClassification: operation.beforeClassification } : { done: true }) + '\n');
 }
 
 // Once ready, the PNG is stable. Recovery only rolls the matching text forward.
 async function recoverOperation(folder, name, sessionName, restartSave = false) {
   const operation = await pendingOperation(folder);
-  if (!operation || operation.done === true) return null;
+  if (!operation || operation.done === true) return operation?.indexPending ? operation : null;
   if (!operation.ready) throw Object.assign(new Error('Guardado pendiente; reintentá desde Borradores.'), { name: 'ReportPendingError' });
   if (!validReport(operation.report, name, sessionName) || typeof operation.markdown !== 'string' ||
       new Blob([operation.markdown]).size > TEXT_LIMIT) {
@@ -420,7 +421,7 @@ export async function pageReports(folder, projectId, url, project) {
   });
 }
 
-export async function pageCapture(folder, projectId, url, id, path) {
+async function locateReport(folder, projectId, url, id, path) {
   const parts = typeof path === 'string' ? path.split('/') : [];
   const name = parts.at(-1);
   const session = parts.length === 2 ? parts[0] : undefined;
@@ -432,6 +433,49 @@ export async function pageCapture(folder, projectId, url, id, path) {
   if (!report || report.url !== url || (report.project?.id && report.project.id !== projectId)) {
     throw new Error('El reporte ya no está en esta pantalla.');
   }
+  return { report, directory };
+}
+
+export async function updateClassification(folder, projectId, record, classification, project) {
+  const parts = record.relativePath.split('/');
+  if (!((parts.length === 1 && parts[0] === record.id) || (parts.length === 2 && SESSION_FOLDER.test(parts[0]))) ||
+      !matchesReportFolder(parts.at(-1), record.id)) throw new Error('Ruta de reporte inválida.');
+  const parent = parts.length === 2 ? await folder.getDirectoryHandle(parts[0]) : folder;
+  const target = await parent.getDirectoryHandle(parts.at(-1));
+  const recovered = await recoverOperation(target, parts.at(-1), parts.length === 2 ? parts[0] : undefined);
+  const { report, directory } = await locateReport(folder, projectId, record.url, record.id, record.relativePath);
+  for (const { key } of reportFields) {
+    if (report.classification?.[key] !== record.classification?.[key] && report.classification?.[key] !== classification[key] &&
+        !(recovered && recovered.beforeClassification?.[key] === record.classification?.[key])) {
+      throw new Error('La clasificación cambió en otra pestaña. Recargá la lista y volvé a intentarlo.');
+    }
+  }
+  const previousColors = Object.fromEntries(reportFields.filter(({ key }) => classification[key] === report.classification?.[key])
+    .map(({ key }) => [key, report.classificationColors?.[key]]));
+  report.classification = classification;
+  report.classificationColors = reportColors({ classification, classificationColors: previousColors }, project);
+  await assertIndexTarget(folder);
+  const existing = await (await directory.getFileHandle(FILES.markdown)).getFile();
+  if (existing.size > TEXT_LIMIT) throw new Error('reporte.md supera el límite de lectura; las notas se conservaron.');
+  const operation = { kind: 'classification', ready: true, report, beforeClassification: record.classification || {}, markdown: classifiedMarkdown(await existing.text(), report) };
+  try {
+    await writeOperation(directory, operation);
+    await finishOperation(directory, operation);
+    await rebuildIndex(folder, project);
+    await writeFile(directory, JOURNAL, '{"done":true}\n');
+  } catch (error) {
+    // A failed acknowledgement can follow a fully committed update. Let the
+    // editor retry against that revision while retaining its current inputs.
+    try {
+      const current = await readCompletedReport(directory, parts.at(-1), parts.length === 2 ? parts[0] : undefined);
+      if (current) error.record = { ...current, relativePath: record.relativePath };
+    } catch {}
+    throw error;
+  }
+}
+
+export async function pageCapture(folder, projectId, url, id, path) {
+  const { directory } = await locateReport(folder, projectId, url, id, path);
   const file = await (await directory.getFileHandle(FILES.png)).getFile();
   return file instanceof Blob ? file : file.readImage();
 }
