@@ -1,9 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "Feedback visual",
+  "name": "Plumon",
   "description": "Marcá la página activa y guardá un reporte en una carpeta local.",
   "version": "0.9.6",
   "minimum_chrome_version": "122",
+  "icons": {
+    "16": "assets/icons/plumon-16.png",
+    "32": "assets/icons/plumon-32.png",
+    "48": "assets/icons/plumon-48.png",
+    "128": "assets/icons/plumon-128.png"
+  },
   "permissions": [
     "activeTab",
     "scripting",
@@ -14,7 +20,12 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Marcar con Feedback visual"
+    "default_title": "Marcar con Plumon",
+    "default_icon": {
+      "16": "assets/icons/plumon-16.png",
+      "24": "assets/icons/plumon-24.png",
+      "32": "assets/icons/plumon-32.png"
+    }
   },
   "web_accessible_resources": [
     { "resources": ["exports.html"], "matches": ["file:///*"] }
