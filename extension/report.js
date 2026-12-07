@@ -6,6 +6,8 @@ export const COMMENT_LIMIT = 4000;
 const REPORT_VERSION = 1;
 const INDEX_SIGNATURE = '<!-- feedback-visual:index -->';
 export const TEXT_LIMIT = 256 * 1024;
+const JOURNAL = 'pendiente.json';
+const JOURNAL_LIMIT = 640 * 1024;
 const FILES = { png: 'captura.png', markdown: 'reporte.md', json: 'reporte.json' };
 
 export function publicUrl(value) {
@@ -276,6 +278,46 @@ function validDate(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
 }
 
+async function pendingOperation(folder) {
+  try { const text = await readText(folder, JOURNAL, JOURNAL_LIMIT); return text.trim() ? JSON.parse(text) : null; }
+  catch (error) { if (error.name === 'NotFoundError') return null; throw error; }
+}
+
+async function writeOperation(folder, operation) {
+  const content = JSON.stringify(operation);
+  if (new Blob([JSON.stringify(operation.report, null, 2) + '\n']).size > TEXT_LIMIT ||
+      new Blob([operation.markdown]).size > TEXT_LIMIT || new Blob([content]).size > JOURNAL_LIMIT) {
+    throw Object.assign(new Error('El reporte supera el límite de texto permitido; los archivos anteriores se conservaron.'), { name: 'ReportDataError' });
+  }
+  await writeFile(folder, JOURNAL, content);
+}
+
+async function finishOperation(folder, operation) {
+  await writeFile(folder, FILES.markdown, operation.markdown);
+  await writeFile(folder, FILES.json, JSON.stringify(operation.report, null, 2) + '\n');
+  await writeFile(folder, JOURNAL, '{"done":true}\n');
+}
+
+// Once ready, the PNG is stable. Recovery only rolls the matching text forward.
+async function recoverOperation(folder, name, sessionName, restartSave = false) {
+  const operation = await pendingOperation(folder);
+  if (!operation || operation.done === true) return null;
+  if (!operation.ready) throw Object.assign(new Error('Guardado pendiente; reintentá desde Borradores.'), { name: 'ReportPendingError' });
+  if (!validReport(operation.report, name, sessionName) || typeof operation.markdown !== 'string' ||
+      new Blob([operation.markdown]).size > TEXT_LIMIT) {
+    throw Object.assign(new Error('Registro de recuperación inválido.'), { name: 'ReportDataError' });
+  }
+  if (restartSave && operation.kind === 'save') {
+    let committed;
+    try { committed = JSON.parse(await readText(folder, FILES.json)); }
+    catch (error) { if (!['NotFoundError', 'SyntaxError'].includes(error.name)) throw error; }
+    if (JSON.stringify(committed) !== JSON.stringify(operation.report)) return null;
+  }
+  await pngDimensions(await (await folder.getFileHandle(FILES.png)).getFile());
+  await finishOperation(folder, operation);
+  return operation;
+}
+
 function validReport(report, name, sessionName) {
   return report && [1, 2].includes(report.schemaVersion) && matchesReportFolder(name, report.id) &&
     typeof report.comment === 'string' && typeof report.url === 'string' && validDate(report.date?.iso) &&
@@ -284,8 +326,12 @@ function validReport(report, name, sessionName) {
       validDate(report.session.startedAt?.iso) && typeof report.project?.name === 'string' : !report.session);
 }
 
-async function readCompletedReport(folder, name, sessionName, expectedId, include) {
+async function readCompletedReport(folder, name, sessionName, expectedId, include, issues = []) {
   try {
+    const operation = await pendingOperation(folder);
+    if (operation && operation.done !== true) {
+      throw Object.assign(new Error('Operación pendiente; reintentá el guardado o reconstruí el índice.'), { name: 'ReportPendingError' });
+    }
     const report = JSON.parse(await readText(folder, FILES.json));
     if (!validReport(report, name, sessionName)) throw Object.assign(new Error('Formato de reporte inválido.'), { name: 'ReportDataError' });
     if (expectedId && report.id !== expectedId) throw new Error('Esa carpeta de reporte ya contiene otro identificador.');
@@ -296,7 +342,7 @@ async function readCompletedReport(folder, name, sessionName, expectedId, includ
     if (!markdown.size) throw Object.assign(new Error('reporte.md está vacío.'), { name: 'ReportDataError' });
     return report;
   } catch (error) {
-    if (['NotFoundError', 'TypeMismatchError', 'SyntaxError', 'ReportDataError'].includes(error.name) ||
+    if (['NotFoundError', 'TypeMismatchError', 'SyntaxError', 'ReportDataError', 'ReportPendingError'].includes(error.name) ||
         error.message === 'Chrome no devolvió una captura PNG válida.' || error.message === 'La captura está vacía.') {
       issues.push({ path: [sessionName, name].filter(Boolean).join('/'), error: error.message });
       return null;
@@ -368,6 +414,14 @@ export async function pageCapture(folder, projectId, url, id, path) {
   return file instanceof Blob ? file : file.readImage();
 }
 
+async function recoverForIndex(directory, name, session) {
+  try { await recoverOperation(directory, name, session); }
+  catch (error) {
+    if (!['ReportPendingError', 'ReportDataError', 'SyntaxError', 'NotFoundError', 'TypeMismatchError'].includes(error.name) &&
+        !['Chrome no devolvió una captura PNG válida.', 'La captura está vacía.'].includes(error.message)) throw error;
+  }
+}
+
 export async function rebuildIndex(folder) {
   await assertIndexTarget(folder);
   const reports = [];
@@ -377,9 +431,13 @@ export async function rebuildIndex(folder) {
     if (entry.kind !== 'directory') continue;
     if (SESSION_FOLDER.test(name)) {
       const hasIndex = await assertIndexTarget(entry);
+      for await (const [child, directory] of entry.entries()) {
+        if (directory.kind === 'directory' && isReportFolder(child)) await recoverForIndex(directory, child, name);
+      }
       const group = await collectSessionReports(entry, name, undefined, reports.issues);
       if (group.length || hasIndex) sessions.push({ name, entry, group });
     } else if (REPORT_ID.test(name)) {
+      await recoverForIndex(entry, name);
       const report = await readCompletedReport(entry, name, undefined, undefined, undefined, reports.issues);
       if (report) reports.push({ ...report, relativePath: name });
     }
@@ -392,19 +450,24 @@ export async function rebuildIndex(folder) {
   return reports.length;
 }
 
-export async function publishReport(folder, draft) {
+export async function publishReport(folder, draft, onConfirmed = async () => {}) {
   const report = makeReport(draft);
   const sessionName = report.session?.directory;
   const name = draft.placement?.reportDirectory || report.id;
   const parent = sessionName ? await folder.getDirectoryHandle(sessionName, { create: true }) : folder;
   const directory = await parent.getDirectoryHandle(name, { create: true });
+  try { await recoverOperation(directory, name, sessionName, true); }
+  catch (error) { if (error.name !== 'ReportPendingError') throw error; }
   const completed = await readCompletedReport(directory, name, sessionName, report.id);
-  if (!completed || completed.comment !== report.comment || completed.schemaVersion !== report.schemaVersion) {
+  if (!completed) {
+    const operation = { kind: 'save', ready: false, report, markdown: reportMarkdown(report) };
+    await writeOperation(directory, operation);
     await writeFile(directory, FILES.png, draft.png);
-    await writeFile(directory, FILES.markdown, reportMarkdown(report));
-    // Write the JSON last so an interrupted first save stays out of the index.
-    await writeFile(directory, FILES.json, JSON.stringify(report, null, 2) + '\n');
+    operation.ready = true;
+    await writeOperation(directory, operation);
+    await finishOperation(directory, operation);
   }
+  await onConfirmed(completed || report);
   await rebuildIndex(folder);
   return name;
 }
