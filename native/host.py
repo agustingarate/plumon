@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native Messaging host for Feedback visual on macOS and Linux."""
+"""Native Messaging host for Plumon on macOS and Linux."""
 
 import base64
 import binascii

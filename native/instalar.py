@@ -40,7 +40,7 @@ def main():
     launcher.chmod(0o700)
     manifest = manifest_dir / (name + ".json")
     manifest.write_text(json.dumps({
-        "name": name, "description": "Guardado local de Feedback visual",
+        "name": name, "description": "Guardado local de Plumon",
         "path": str(launcher), "type": "stdio", "allowed_origins": [origin],
     }, indent=2) + "\n", encoding="utf-8")
     print("Proceso local registrado en " + str(manifest))
