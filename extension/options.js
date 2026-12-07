@@ -2,7 +2,7 @@ import { notice } from './feedback.js';
 import { mountOptions, mountDraftControls, mountDraftRow } from './options-view.js';
 import { getDraft, getLegacyDestination, listDrafts, withFolderLock, WRITE_PERMISSION } from './db.js';
 import { assertIndexTarget, COMMENT_LIMIT, rebuildIndex } from './report.js';
-import { isNative, openNativeFolder, withDestination } from './destination.js';
+import { isNative, openNativeFolder, queryFolderPermission, requestFolderPermission, withDestination } from './destination.js';
 import { closeSession, forWeb, listProjects, projectFields, startSession, updateProject, webOrigin } from './projects.js';
 
 const showDeleteDialog = mountOptions(deleteSelectedDrafts);
@@ -69,19 +69,17 @@ async function refreshProject() {
   for (const link of document.querySelectorAll('a[data-page]')) link.href = link.dataset.page + '?project=' + encodeURIComponent(project?.id || '');
   const destination = project?.destination;
   const native = isNative(destination);
-  const permission = native ? 'granted' : await destination?.queryPermission(WRITE_PERMISSION);
-  if (token !== revision) return;
   folderName.textContent = destination?.name || 'Sin configurar';
   if (!destination) folderState.textContent = 'Elegí dónde guardar los reportes de estas webs.';
   else if (native) folderState.textContent = 'Carpeta guardada en una versión anterior.';
-  else folderState.textContent = permission === 'granted' ? 'Escritura autorizada.' : 'Chrome pide autorizar la escritura.';
+  else folderState.textContent = 'Comprobando el permiso de escritura…';
   choose.textContent = destination ? 'Cambiar carpeta' : 'Elegir carpeta';
   choose.disabled = pending;
   legacy.hidden = !legacyFolder || Boolean(destination);
-  authorize.hidden = !destination || permission === 'granted';
+  authorize.hidden = true;
   authorize.disabled = pending;
   openFolder.disabled = pending || !destination;
-  rebuild.disabled = pending || permission !== 'granted';
+  rebuild.disabled = pending || !native;
   sessionInfo.hidden = !project;
   sessionButton.textContent = project?.session ? 'Finalizar sesión' : 'Activar sesión';
   const state = project?.session ? 'active' : project?.sessionEndedAt ? 'finished' : 'idle';
@@ -89,6 +87,15 @@ async function refreshProject() {
   sessionState.textContent = { active: 'Sesión activa', finished: 'Sesión finalizada', idle: 'Sin sesión activa' }[state];
   sessionState.title = project?.session ? 'Desde ' + formatDate(project.session.startedAt.iso) :
     project?.sessionEndedAt ? 'Desde ' + formatDate(project.sessionEndedAt.iso) : '';
+  if (!destination || native) return;
+
+  const permission = await queryFolderPermission(destination, WRITE_PERMISSION);
+  if (token !== revision || pending) return;
+  if (permission === 'granted') folderState.textContent = 'Escritura autorizada.';
+  else if (permission) folderState.textContent = 'Chrome pide autorizar la escritura.';
+  else folderState.textContent = 'No se pudo comprobar el permiso. Autorizá la escritura o volvé a elegir la carpeta.';
+  authorize.hidden = permission === 'granted';
+  rebuild.disabled = permission !== 'granted';
 }
 
 function formatDate(iso) {
@@ -164,7 +171,7 @@ choose.addEventListener('click', () => {
   void action(folderNotice, async () => {
     const fields = formFields();
     const selected = await showDirectoryPicker({ mode: 'readwrite', id: 'feedback-visual' });
-    if (await selected.queryPermission(WRITE_PERMISSION) !== 'granted') {
+    if (await queryFolderPermission(selected, WRITE_PERMISSION) !== 'granted') {
       await setProject(fields, selected);
       notice(folderNotice, 'Falta autorizar la escritura', { description: 'Autorizá la carpeta elegida para guardar reportes.' });
       return;
@@ -185,7 +192,8 @@ legacy.addEventListener('click', () => {
 
 authorize.addEventListener('click', () => {
   void action(folderNotice, async () => {
-    const permission = await currentProject().destination.requestPermission(WRITE_PERMISSION);
+    const permission = await requestFolderPermission(currentProject().destination, WRITE_PERMISSION);
+    if (!permission) throw new Error('Chrome no respondió. Volvé a elegir la carpeta desde Cambiar carpeta.');
     if (permission === 'granted') notice(folderNotice, 'Escritura autorizada', { kind: 'success', description: 'Ya podés guardar reportes en esta carpeta.' });
     else notice(folderNotice, 'Escritura pendiente', { kind: 'error', description: 'Chrome todavía no autorizó la escritura.' });
   });

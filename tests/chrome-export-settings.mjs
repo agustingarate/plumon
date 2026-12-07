@@ -10,6 +10,23 @@ const project = fileURLToPath(new URL('../', import.meta.url));
 const temp = await mkdtemp(join(tmpdir(), 'feedback-shell-'));
 const ext = join(temp, 'extension');
 await cp(join(project, 'extension'), ext, { recursive: true });
+const optionsPage = join(ext, 'options.html');
+const optionsHTML = await readFile(optionsPage, 'utf8');
+await writeFile(optionsPage, optionsHTML.replace('<script type="module"', '<script src="test-permission.js"></script><script type="module"'));
+await writeFile(join(ext, 'test-permission.js'), `
+  if (new URLSearchParams(location.search).has('permission-test')) {
+    for (const method of ['queryPermission', 'requestPermission']) {
+      const original = FileSystemHandle.prototype[method];
+      FileSystemHandle.prototype[method] = function (options) {
+        if (this.name === 'reportes') return new Promise(() => {});
+        return original.call(this, options);
+      };
+    }
+    const originalSetTimeout = window.setTimeout;
+    window.setTimeout = (callback, delay, ...args) =>
+      originalSetTimeout(callback, delay === 30000 ? 75 : delay, ...args);
+  }
+`);
 const launchPage = join(ext, 'launch.html');
 const launchHTML = await readFile(launchPage, 'utf8');
 await writeFile(launchPage, launchHTML.replace('<script type="module"', '<script src="test-launch.js"></script><script type="module"'));
@@ -60,7 +77,17 @@ try {
       await writeFile(dir,'captura.png',Uint8Array.from(atob(${JSON.stringify(png.toString('base64'))}),c=>c.charCodeAt(0)));
     }
   })()`);
-  await tab.call('Page.navigate', { url: 'chrome-extension://' + id + '/options.html?project=checkout' });
+  const optionsURL = 'chrome-extension://' + id + '/options.html?project=checkout';
+  await tab.call('Page.navigate', { url: optionsURL + '&permission-test=1' });
+  await until("document.querySelector('#folder-name')?.textContent === 'reportes'");
+  assert.equal(await run("document.querySelector('#choose').disabled"), false);
+  await until("document.querySelector('#folder-state').textContent.includes('No se pudo comprobar el permiso')");
+  assert.equal(await run("document.querySelector('#authorize').hidden"), false);
+  assert.equal(await run("document.querySelector('#rebuild').disabled"), true);
+  await run("document.querySelector('#authorize').click()");
+  await until("document.querySelector('#folder-notice').textContent.includes('Chrome no respondió')");
+  assert.equal(await run("document.querySelector('#choose').disabled"), false);
+  await tab.call('Page.navigate', { url: optionsURL });
   await until("document.querySelector('#draft-count')?.textContent === '2 borradores pendientes.'");
   const selectProject = value => run(`{
     const select = document.querySelector('#project-select');

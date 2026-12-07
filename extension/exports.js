@@ -2,7 +2,7 @@ import { allowExportFiles, downloadExport } from './export-files.js';
 import { notice } from './feedback.js';
 import { mountExports } from './options-view.js';
 import { listProjects } from './projects.js';
-import { agentOperation, isNative, withDestination } from './destination.js';
+import { agentOperation, isNative, queryFolderPermission, requestFolderPermission, withDestination } from './destination.js';
 import { historyParts, pageCapture, projectReports } from './report.js';
 import { setupExport } from './export-controls.js';
 
@@ -17,12 +17,12 @@ const request = params.has('ids') ? { ...Object.fromEntries(params), ids: params
 
 async function load(project) {
   const dest = project.destination;
-  if (!isNative(dest) && await dest.queryPermission({ mode: 'read' }) !== 'granted') {
+  if (!isNative(dest) && await queryFolderPermission(dest, { mode: 'read' }) !== 'granted') {
     notice(state, 'Autorizá la lectura de la carpeta', { description: 'Chrome necesita permiso para mostrar los reportes.' });
     grant.hidden = false;
     grant.onclick = async () => {
       try {
-        if (await dest.requestPermission({ mode: 'read' }) === 'granted') location.reload();
+        if (await requestFolderPermission(dest, { mode: 'read' }) === 'granted') location.reload();
         else notice(state, 'Lectura pendiente', { kind: 'error', description: 'Autorizá la carpeta para ver los reportes.' });
       }
       catch (error) { notice(state, 'No se pudieron cargar los reportes', { kind: 'error', description: error.message }); }

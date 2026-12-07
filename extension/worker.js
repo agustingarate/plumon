@@ -3,7 +3,7 @@ import {
   REPORT_ID, WRITE_PERMISSION,
 } from './db.js';
 import { assertIndexTarget, COMMENT_LIMIT, pageCapture, pageReports, pngDimensions, publicUrl, publishReport, zonedDate } from './report.js';
-import { isNative, withDestination } from './destination.js';
+import { isNative, queryFolderPermission, withDestination } from './destination.js';
 import { closeSession, forWeb, listProjects, publicProject, sessionForSave, startSession, webOrigin } from './projects.js';
 import { reportFolderName } from './names.js';
 import { imageWithComment, previewDataUrl } from './image-note.js';
@@ -177,8 +177,11 @@ async function writeDraft(draft) {
   let project = forWeb(await listProjects(), origin);
   const folder = draft.destination || project?.destination;
   if (!folder) fail('Elegí una carpeta para esta web desde Configuración. El borrador sigue disponible.', 'destination-missing');
-  if (!isNative(folder) && await folder.queryPermission(WRITE_PERMISSION) !== 'granted') {
-    fail('Chrome pide volver a autorizar la carpeta en Configuración. El borrador sigue disponible.', 'destination-permission');
+  if (!isNative(folder)) {
+    const permission = await queryFolderPermission(folder, WRITE_PERMISSION);
+    if (permission !== 'granted') {
+      fail('Revisá el permiso de la carpeta en Configuración. El borrador sigue disponible.', 'destination-permission');
+    }
   }
 
   try {

@@ -1,8 +1,30 @@
 const HOST = 'local.feedback_visual';
 const MAX_BYTES = 46 * 1024 * 1024;
+const QUERY_TIMEOUT_MS = 2500;
+const REQUEST_TIMEOUT_MS = 30000;
 
 export function isNative(folder) {
   return folder?.kind === 'native';
+}
+
+async function folderPermission(check, timeoutMs) {
+  let timer;
+  try {
+    return await Promise.race([
+      check(),
+      new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function queryFolderPermission(folder, options) {
+  return folderPermission(() => folder.queryPermission(options), QUERY_TIMEOUT_MS).catch(() => undefined);
+}
+
+export function requestFolderPermission(folder, options) {
+  return folderPermission(() => folder.requestPermission(options), REQUEST_TIMEOUT_MS);
 }
 
 async function nativeSession(operation) {
