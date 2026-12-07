@@ -19,7 +19,7 @@ export function exportPrompt(reports, { repository, figma, separate }) {
   const task = figma
     ? 'Usá el MCP de Figma para exportar los reportes seleccionados a esta página: ' + figma +
       '\nCreá un frame por ID con el PNG original y el comentario como texto editable. Agrupá los frames por sesión. Si el frame con ese ID ya existe, actualizalo.'
-    : 'Resolvé los reportes de feedback visual seleccionados. Revisá la captura y el contexto de cada reporte, localizá el código relevante y verificá el resultado.';
+    : 'Resolvé los reportes seleccionados en Plumon. Revisá la captura y el contexto de cada reporte, localizá el código relevante y verificá el resultado.';
   const parts = separate ? [taskInstructions, task] : [task];
   if (repository && !figma) parts.push('Repositorio del proyecto: ' + repository);
   for (const report of reports) {

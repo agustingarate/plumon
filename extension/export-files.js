@@ -43,7 +43,7 @@ export async function downloadExport(filename, blob, cacheKey) {
   }
   const url = URL.createObjectURL(await blob());
   try {
-    const id = await chrome.downloads.download({ url, filename: 'Feedback visual/' + filename, saveAs: false, conflictAction: 'uniquify' });
+    const id = await chrome.downloads.download({ url, filename: 'Plumon/' + filename, saveAs: false, conflictAction: 'uniquify' });
     await downloadReady(id);
     const [item] = await chrome.downloads.search({ id });
     if (!item?.filename) throw new Error('Chrome no devolvió la ubicación del archivo exportado.');

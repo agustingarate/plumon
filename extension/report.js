@@ -73,7 +73,7 @@ export function reportMarkdown(report) {
     : [];
 
   const markdown = [
-    '# Feedback visual', '',
+    '# Plumon', '',
     '## Comentario', '', block(report.comment), '',
     '![Captura con la marca y el comentario](captura.png)', '',
     ...(report.session ? ['## Sesión', '', block(report.project.name), '', 'Inicio · ' + report.session.startedAt.iso,
@@ -272,7 +272,7 @@ ${INDEX_SIGNATURE}
 <meta name="feedback-index-id" content="${crypto.randomUUID()}">
 <!-- ${indexLicense} -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: 'self'; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>${pageTitle} · Feedback visual</title>
+<title>${pageTitle} · Plumon</title>
 <style>${styles}</style></head><body>${body}
 <script>${indexExportScript}</script></body></html>\n`;
 }
