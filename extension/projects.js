@@ -2,6 +2,8 @@ import { getSetting, putSetting, withFolderLock, REPORT_ID } from './db.js';
 import { sessionFolderName } from './names.js';
 import { zonedDate } from './report.js';
 
+import { changeStatus } from './classification.js';
+
 const PROJECT_NAME_LIMIT = 80;
 
 export function webOrigin(value) {
@@ -33,6 +35,7 @@ export function publicProject(project) {
   return {
     name: project.name,
     folder: project.destination?.name,
+    classificationOptions: project.classificationOptions,
     session: project.session ?? null,
     sessionEndedAt: project.sessionEndedAt ?? null,
   };
@@ -54,6 +57,17 @@ export function updateProject(id, fields, destination) {
     }
     await putSetting('projects', [...projects.filter(project => project.id !== result.id), result]);
     return result;
+  });
+}
+
+export function updateProjectStatus(id, change) {
+  return withFolderLock(async () => {
+    const projects = await listProjects();
+    const project = projects.find(item => item.id === id);
+    if (!project) throw new Error('El proyecto ya no está disponible.');
+    Object.assign(project, changeStatus(project, change));
+    await putSetting('projects', projects);
+    return project;
   });
 }
 
