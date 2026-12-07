@@ -1,3 +1,4 @@
+export { mountCaptureViewer } from './capture-viewer';
 import { SettingsShell } from './settings-shell';
 import { createRef, useImperativeHandle, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -190,7 +191,7 @@ function DraftControls({ draft, commentLimit, preview }) {
       <p data-draft-destination hidden={!draft.destination} className="text-sm text-muted-foreground">
         {draft.destination && 'Destino del guardado pendiente · ' + draft.destination.name}
       </p>
-      <img className="max-h-60 max-w-full self-start rounded-md border" src={preview} alt="Miniatura del borrador" />
+      <Button data-action="expand" type="button" variant="ghost" className="h-auto self-start p-0" aria-label="Ampliar captura"><img className="max-h-60 max-w-full self-start rounded-md border" src={preview} alt="Miniatura del borrador" /></Button>
       <FieldGroup>
         <Field className="gap-2">
           <FieldLabel htmlFor={textareaId}>Comentario</FieldLabel>

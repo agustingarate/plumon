@@ -63,10 +63,16 @@ try {
   await run(`(async()=>{
     const folder=await(await navigator.storage.getDirectory()).getDirectoryHandle('reportes',{create:true});
     const {putSetting,putDraft}=await import('./db.js');
-    await putSetting('projects',[{id:'checkout',name:'Checkout',origins:['https://example.test'],destination:folder},{id:'portal',name:'Portal',origins:['https://portal.example.test']}]);
+    const portalFolder=await(await navigator.storage.getDirectory()).getDirectoryHandle('portal',{create:true});
+    await putSetting('projects',[{id:'checkout',name:'Checkout',origins:['https://example.test'],destination:folder},{id:'portal',name:'Portal',origins:['https://portal.example.test'],destination:portalFolder}]);
+    const canvas = new OffscreenCanvas(320, 180);
+    canvas.getContext('2d').fillRect(0, 0, 320, 180);
+    const capture = await canvas.convertToBlob({type:'image/png'});
     for (const [host, project] of [['example.test'], ['portal.example.test'], ['unknown.example.test'],
       ['portal.example.test', {id:'checkout',name:'Checkout'}]]) {
-      await putDraft({id:crypto.randomUUID(),comment:'Prueba',details:{url:'https://'+host,path:'/',date:{iso:'2026-11-24T12:00:00Z'}},
+      await putDraft({id:crypto.randomUUID(),comment:'Prueba',png:capture,
+        details:{url:'https://'+host,path:'/',date:{iso:'2026-11-24T12:00:00Z'},selection:{kind:'dom',selector:'main'},browser:{name:'Chrome'},os:{name:'macOS'},
+          screen:{width:800,height:600},viewport:{width:800,height:600,scrollX:0,scrollY:0},scale:{browserZoom:1,devicePixelRatio:1,visualViewport:1}},
         ...(project ? {placement:{project}} : {})});
     }
     const {writeFile}=await import('./report.js');
@@ -335,6 +341,30 @@ try {
   await until("q('#export-project').options[1]?.text === 'actualizado'");
   await run("q('#export-close').click();q('#project-select').value='';q('#project-select').dispatchEvent(new Event('change'))");
   await until("location.search.includes('new=1') && document.activeElement?.id === 'project-name'");
+  await tab.call('Emulation.clearDeviceMetricsOverride');
+  await until("!!document.querySelector('a[data-page=\"drafts.html\"]')");
+  await selectProject('portal');
+  await run("document.querySelector('a[data-page=\"drafts.html\"]').click()");
+  await until("document.querySelector('#draft-count')?.textContent === '1 borrador pendiente.'");
+  await run("document.querySelector('.draft:not([hidden]) details').open = true");
+  await run(`const row=document.querySelector('.draft:not([hidden])');
+    row.querySelector('textarea').value='Prueba ampliada reciente';
+    row.querySelector('textarea').dispatchEvent(new Event('input',{bubbles:true}));
+    row.querySelector('[data-action=expand]').click();`);
+  await until("document.querySelector('.capture-viewer img')?.naturalHeight > 180");
+  const fullPreview = await run(`(async()=>{
+    const [draft] = (await (await import('./db.js')).listDrafts()).filter(d=>d.details.url==='https://portal.example.test');
+    return (await chrome.runtime.sendMessage({channel:'feedback-visual',type:'preview',id:draft.id,comment:'Prueba ampliada reciente',full:true})).dataUrl;
+  })()`);
+  assert.equal(await run("document.querySelector('.capture-viewer img').src"), fullPreview);
+  await writeFile(join(temp, 'borrador-ampliado.png'), Buffer.from((await tab.call('Page.captureScreenshot')).data, 'base64'));
+  await run("[...document.querySelectorAll('.capture-viewer button')].find(b=>b.textContent==='100 %').click()");
+  assert.equal(await run("document.querySelector('.capture-viewer-stage').dataset.fit"), 'false');
+  await tab.call('Input.dispatchKeyEvent', { type:'keyDown', key:'Escape' });
+  await until("!document.querySelector('.capture-viewer').open");
+  assert.equal(await run("document.querySelector('.draft:not([hidden]) textarea').value"), 'Prueba ampliada reciente');
+  await run("document.querySelector('.draft:not([hidden]) [data-action=save]').click()");
+  await until("document.querySelector('#draft-count').textContent === 'Este proyecto no tiene borradores pendientes.'");
   console.log('Chrome verificó importación, actualización, nombres de proyectos, reinicio por agente y exportación a Cowork, Cursor y ChatGPT.');
   console.log(temp);
 } finally {await app.close();}

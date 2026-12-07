@@ -1,5 +1,5 @@
 import { notice } from './feedback.js';
-import { mountDrafts, mountDraftControls, mountDraftRow } from './options-view.js';
+import { mountCaptureViewer, mountDrafts, mountDraftControls, mountDraftRow } from './options-view.js';
 import { getDraft, listDrafts, WRITE_PERMISSION } from './db.js';
 import { COMMENT_LIMIT } from './report.js';
 import { isNative, queryFolderPermission, requestFolderPermission } from './destination.js';
@@ -118,6 +118,12 @@ function renderDraft(draft) {
     const preview = URL.createObjectURL(draft.png);
     const unmount = mountDraftControls(controls, draft, COMMENT_LIMIT, preview);
     const image = controls.querySelector('img');
+    const viewer = mountCaptureViewer(controls);
+    const expand = controls.querySelector('[data-action=expand]');
+    expand.addEventListener('click', () => {
+      const comment = textarea.value;
+      void viewer.open(async () => (await send('preview', { id: draft.id, comment, full: true })).dataUrl, expand);
+    });
     const releasePreview = () => URL.revokeObjectURL(preview);
     if (image.complete) releasePreview();
     else {
@@ -142,6 +148,7 @@ function renderDraft(draft) {
     cleanupEditor = () => {
       clearTimeout(previewTimer);
       URL.revokeObjectURL(preview);
+      viewer.destroy();
       unmount();
     };
     function updatePreview() {
