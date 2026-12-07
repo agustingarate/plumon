@@ -253,7 +253,7 @@ async function verifyReload(id, settings) {
 
   assert.ok(!exceptions.some(message => message.includes('Extension context invalidated')), 'El panel anterior dejó escapar un error de Chrome');
   await until(async () => !(await shadow(way)));
-  const reopened = await app.page('chrome-extension://' + id + '/options.html');
+  const reopened = await app.page('chrome-extension://' + id + '/drafts.html');
   await until(() => evaluate(reopened.call, "document.querySelector('#draft-count')?.textContent === '1 borrador pendiente.'"));
   assert.deepEqual((await optionsData(reopened)).map(draft => draft.comment), [comment]);
 
@@ -511,7 +511,12 @@ async function verifyExtension(id, settings) {
     const optionPage = siteSettings;
     await app.send('Target.activateTarget', { targetId: optionPage.targetId });
     await optionPage.call('Page.reload');
-    await until(() => evaluate(optionPage.call, "document.querySelectorAll('#drafts details').length === 4"));
+    await until(() => evaluate(optionPage.call, "document.querySelector('#choose')?.disabled === false"));
+    async function visit(page) {
+      await evaluate(optionPage.call, `document.querySelector('a[data-page="${page}"]').click()`);
+      const ready = page === 'drafts.html' ? "document.querySelector('#draft-count')?.textContent.includes('borrador')" : "document.querySelector('#choose')?.disabled === false";
+      await until(() => evaluate(optionPage.call, ready));
+    }
 
     // Pre-existing native destinations remain usable in the updated extension.
     async function setNative(destination) {
@@ -552,7 +557,10 @@ async function verifyExtension(id, settings) {
 
     await evaluate(optionPage.call, `(document.querySelector('#project-name').value='Way',document.querySelector('#project-webs').value+=${JSON.stringify('\nhttps://previa.example')},true)`);
     await setNative(destA);
-    await until(() => evaluate(optionPage.call, "[...document.querySelectorAll('[data-draft-project]')].every(row => row.textContent === 'Proyecto · Way')"));
+    await visit('drafts.html');
+    assert.equal(await evaluate(optionPage.call, "document.querySelectorAll('#drafts details').length"), 4);
+    assert.equal(await evaluate(optionPage.call, "[...document.querySelectorAll('[data-draft-project]')].every(row => row.textContent === 'Proyecto · Way')"), true);
+    await visit('options.html');
     assert.equal(await evaluate(optionPage.call, "document.querySelector('#rebuild').textContent"), 'Actualizar lista de reportes');
     await evaluate(optionPage.call, "document.querySelector('[aria-label=\"Qué hace Actualizar lista de reportes\"]').focus()");
     await until(() => evaluate(optionPage.call, "document.querySelector('[data-slot=tooltip-content]')?.textContent.includes('índice general')"));
@@ -587,6 +595,7 @@ async function verifyExtension(id, settings) {
     assert.deepEqual(routes, ['reportes-a', 'reportes-a', 'reportes-c']);
 
     await selectProject('Way');
+    await visit('drafts.html');
     const firstComment = 'Este botón debería ser grande';
     await saveFromOptions(3, firstComment);
     await waitForDraftCount(3);
@@ -608,7 +617,9 @@ async function verifyExtension(id, settings) {
     assert.equal((await optionsData(settings)).length, 3);
     await rm(join(areaFolder, 'reporte.md'), { recursive: true });
     await selectProject('Way');
+    await visit('options.html');
     await setNative(destB);
+    await visit('drafts.html');
     const finalAreaComment = 'Área con varios elementos, corregido';
     await saveFromOptions(0, finalAreaComment);
     await waitForDraftCount(2);
@@ -631,6 +642,7 @@ async function verifyExtension(id, settings) {
     assert.notEqual(sessionA, sessionB);
     const sessionIndexPath = join(destB, sessionB, 'index.html');
     await Promise.all([rm(join(destB, 'index.html')), rm(sessionIndexPath)]);
+    await visit('options.html');
     await evaluate(optionPage.call, "(document.querySelector('#rebuild').click(), true)");
     await until(() => evaluate(optionPage.call, "document.querySelector('#folder-notice').textContent.includes('Índices actualizados con 1 reporte.')"));
     assert.match(await readFile(join(destB, 'index.html'), 'utf8'), new RegExp(sessionB + '/[^"]+'));
@@ -653,6 +665,7 @@ async function verifyExtension(id, settings) {
     console.log('Índice reconstruido por sesiones y búsqueda sin conexión por comentario o ID');
 
     await app.send('Target.activateTarget', { targetId: optionPage.targetId });
+    await visit('drafts.html');
     const [remaining] = await optionsData(optionPage);
     await evaluate(optionPage.call, `(async () => {
       const { getDraft, putDraft } = await import('./db.js');
