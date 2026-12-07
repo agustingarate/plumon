@@ -3,3 +3,4 @@ __pycache__/
 /.impeccable/hook.cache.json
 
 dist/
+/docs-internos/
