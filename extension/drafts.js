@@ -4,6 +4,7 @@ import { getDraft, listDrafts, WRITE_PERMISSION } from './db.js';
 import { COMMENT_LIMIT } from './report.js';
 import { isNative, queryFolderPermission, requestFolderPermission } from './destination.js';
 import { forWeb, listProjects } from './projects.js';
+import { classificationInputs, fillClassification, projectChoices, readClassification } from './classification.js';
 
 const showDeleteDialog = mountDrafts(deleteSelectedDrafts);
 const select = document.querySelector('#project-select');
@@ -117,6 +118,10 @@ function renderDraft(draft) {
     const controls = item.querySelector('[data-draft-editor]');
     const preview = URL.createObjectURL(draft.png);
     const unmount = mountDraftControls(controls, draft, COMMENT_LIMIT, preview);
+    const project = draft.placement?.project ? projects.find(item => item.id === draft.placement.project.id) :
+      forWeb(projects, new URL(draft.details.url).origin);
+    fillClassification(controls, projectChoices(project), draft.details.classification);
+    const draftFields = () => ({ id: draft.id, comment: textarea.value, classification: readClassification(controls) });
     const image = controls.querySelector('img');
     const viewer = mountCaptureViewer(controls);
     const expand = controls.querySelector('[data-action=expand]');
@@ -138,6 +143,8 @@ function renderDraft(draft) {
       if (!draft.confirmed) return;
       textarea.value = draft.confirmed.comment;
       textarea.readOnly = true;
+      fillClassification(controls, projectChoices(project), draft.confirmed.classification);
+      for (const input of classificationInputs(controls)) input.disabled = true;
     }
     applyConfirmed();
     save.disabled = !textarea.value.trim();
@@ -168,9 +175,13 @@ function renderDraft(draft) {
       }, 250);
     }
     if (textarea.value.trim()) updatePreview();
+    function persistEdit() {
+      void send('edit', draftFields()).catch(error => notice(status, 'No se pudo guardar el cambio', { kind: 'error', description: error.message }));
+    }
+    for (const input of classificationInputs(controls)) input.addEventListener('change', persistEdit);
     textarea.addEventListener('input', () => {
       save.disabled = !textarea.value.trim();
-      void send('edit', { id: draft.id, comment: textarea.value }).catch(error => notice(status, 'No se pudo guardar el cambio', { kind: 'error', description: error.message }));
+      persistEdit();
       updatePreview();
     });
     save.addEventListener('click', async () => {
@@ -178,10 +189,11 @@ function renderDraft(draft) {
       clearTimeout(previewTimer);
       row.saving = true;
       updateDraftActions();
+      controls.inert = true;
       textarea.disabled = save.disabled = true;
       save.textContent = 'Guardando…';
       try {
-        const { folder, relativePath } = await send('save', { id: draft.id, comment: textarea.value });
+        const { folder, relativePath } = await send('save', draftFields());
         row.remove();
         notice(draftNotice, 'Reporte guardado', { description: folder + '/' + relativePath, kind: 'success' });
         projects = await listProjects();
@@ -204,6 +216,7 @@ function renderDraft(draft) {
       } finally {
         row.saving = false;
         updateDraftActions();
+        controls.inert = false;
         textarea.disabled = false;
         save.disabled = !textarea.value.trim();
         save.textContent = 'Guardar reporte';

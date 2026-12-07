@@ -378,6 +378,15 @@ try {
   await run("document.querySelector('a[data-page=\"drafts.html\"]').click()");
   await until("document.querySelector('#draft-count')?.textContent === '1 borrador pendiente.'");
   await run("document.querySelector('.draft:not([hidden]) details').open = true");
+  await until("!!document.querySelector('.draft:not([hidden]) [data-classification=priority]')");
+  await run(`const draft = document.querySelector('.draft:not([hidden])');
+    const priority = draft.querySelector('[data-classification=priority]');
+    priority.value = 'Baja'; priority.dispatchEvent(new Event('change'));`);
+  await until("import('./db.js').then(async db => (await db.listDrafts()).some(d => d.details.classification?.priority === 'Baja'))");
+  await tab.call('Page.reload');
+  await until("document.querySelector('#draft-count')?.textContent === '1 borrador pendiente.'");
+  await run("document.querySelector('.draft:not([hidden]) details').open = true");
+  await until("document.querySelector('.draft:not([hidden]) [data-classification=priority]')?.value === 'Baja'");
   await run(`const row=document.querySelector('.draft:not([hidden])');
     row.querySelector('textarea').value='Prueba ampliada reciente';
     row.querySelector('textarea').dispatchEvent(new Event('input',{bubbles:true}));

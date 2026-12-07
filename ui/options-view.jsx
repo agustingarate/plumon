@@ -1,4 +1,5 @@
 export { mountCaptureViewer } from './capture-viewer';
+import { ClassificationFields } from './classification-fields';
 import { StatusSettings } from './status-settings';
 import { SettingsShell } from './settings-shell';
 import { createRef, useImperativeHandle, useState } from 'react';
@@ -208,6 +209,7 @@ function DraftControls({ draft, commentLimit, preview }) {
           <Textarea id={textareaId} maxLength={commentLimit} rows={3} defaultValue={draft.comment} />
         </Field>
       </FieldGroup>
+      <ClassificationFields prefix={'draft-' + draft.id} />
       <div className="flex flex-wrap gap-2">
         <Button data-action="save" type="button" size="sm">Guardar reporte</Button>
         <Button data-action="grant" type="button" size="sm" variant="outline">Autorizar carpeta</Button>

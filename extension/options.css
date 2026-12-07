@@ -56,3 +56,5 @@ code { font-family: var(--feedback-font-mono); }
 .status-add{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.4rem;align-items:center;margin:.25rem 0 .5rem}
 .status-add input[type=color]{width:2rem;height:2rem;padding:7px}
 .status-add input:not([type=color]){height:2rem}
+.classification-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr));gap:.65rem}
+.classification-fields [data-slot=native-select-wrapper]{width:100%}
