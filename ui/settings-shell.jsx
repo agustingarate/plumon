@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScanEye, Settings2, ClipboardList, FilePenLine, FolderOpen } from 'lucide-react';
+import { Settings2, ClipboardList, FilePenLine, FolderOpen } from 'lucide-react';
 import { SidebarProvider, Sidebar, SidebarHeader, SidebarContent, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarInset, SidebarTrigger } from './components/sidebar';
 import { NativeSelect } from './components/native-select';
 import { TooltipProvider } from './components/tooltip';
@@ -27,8 +27,8 @@ export function SettingsShell({ page, children }) {
     <Sidebar collapsible="icon">
       <SidebarHeader className="h-16 justify-center border-b px-3">
         <div className="flex items-center gap-3 overflow-hidden whitespace-nowrap font-semibold">
-          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground"><ScanEye size={18} /></span>
-          <span className="group-data-[collapsible=icon]:hidden">Feedback visual</span>
+          <img src="assets/icons/plumon.svg" alt="" width={32} height={32} className="size-8 shrink-0" />
+          <span className="group-data-[collapsible=icon]:hidden">Plumon</span>
         </div>
       </SidebarHeader>
       <SidebarContent className="p-2"><nav aria-label="Secciones"><SidebarMenu>
@@ -42,7 +42,7 @@ export function SettingsShell({ page, children }) {
         <SidebarTrigger aria-label="Alternar menú" title="Alternar menú" />
         <h1>{current.title}</h1>
         <div className="shell-project">
-          <NativeSelect id="project-select" aria-label="Proyecto de Feedback visual" />
+          <NativeSelect id="project-select" aria-label="Proyecto de Plumon" />
           <FolderOpen size={16} aria-hidden="true" />
         </div>
       </header>
