@@ -1,4 +1,5 @@
 import { openChrome, evaluate, wait } from './chrome-cdp.mjs';
+import { createServer } from 'node:http';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -8,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { reportFolderName, SESSION_FOLDER, shortId } from '../extension/names.js';
 
-const output = await mkdtemp(join(tmpdir(), 'feedback-visual-way-'));
+const output = await mkdtemp(join(tmpdir(), 'plumon-workflow-'));
 const project = fileURLToPath(new URL('../', import.meta.url));
 const startChrome = () => openChrome(join(output, 'profile'), ['--headless=new']);
 const nativeMode = process.argv.includes('--native');
@@ -42,6 +43,37 @@ if (nativeMode || staleMode) {
   }
   await writeFile(path + '/manifest.json', JSON.stringify(manifest));
 }
+const html = `<!doctype html>
+<meta charset="utf-8">
+<title>Pantalla de prueba</title>
+<style>
+  body { margin: 0; min-height: 160vh; font: 20px/1.5 system-ui, sans-serif; }
+  main { width: 460px; margin: 80px; }
+  label { display: block; }
+  input { width: 260px; font: inherit; }
+  a { display: inline-block; }
+  section { margin-top: 100px; }
+</style>
+<main>
+  <h1>Ingresá a tu cuenta</h1>
+  <p>Ingresá tu correo para acceder a la cuenta y consultar tus solicitudes recientes en un mismo lugar.</p>
+  <label for="email">Correo electrónico</label>
+  <input id="email" type="email">
+  <p><a href="/signup">Crear una cuenta</a></p>
+  <section><h2>¿Necesitás ayuda?</h2><p>Consultá las preguntas frecuentes sobre el acceso a tu cuenta.</p></section>
+</main>`;
+const server = createServer((request, response) => {
+  if (request.url === '/') {
+    response.writeHead(302, { Location: '/login' }).end();
+    return;
+  }
+  response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html);
+});
+await new Promise((resolve, reject) => {
+  server.once('error', reject);
+  server.listen(0, '127.0.0.1', resolve);
+});
+const origin = 'http://127.0.0.1:' + server.address().port;
 let app = startChrome();
 
 async function until(operation) {
@@ -140,12 +172,12 @@ async function closeEditor(way) {
   assert.ok(!shield.attributes.includes('hidden'));
   return picker;
 }
-async function trigger(way, id) {
-  await app.send('Target.activateTarget', { targetId: way.targetId });
+async function trigger(tab, id) {
+  await app.send('Target.activateTarget', { targetId: tab.targetId });
   const { targetInfos } = await app.send('Target.getTargets', { filter: [{ type: 'tab' }] });
-  const tab = targetInfos.find(info => info.url.startsWith('http://localhost:3000/') && info.embedderData.tabActive);
-  await app.send('Extensions.triggerAction', { id, targetId: tab.targetId });
-  return until(() => shadow(way));
+  const activeTab = targetInfos.find(info => info.url.startsWith(origin + '/') && info.embedderData.tabActive);
+  await app.send('Extensions.triggerAction', { id, targetId: activeTab.targetId });
+  return until(() => shadow(tab));
 }
 async function optionsData(settings) {
   return evaluate(settings.call, "(async()=>{const db=await import('./db.js');return (await db.listDrafts()).map(({id,details,comment})=>({id,details,comment}));})()");
@@ -187,14 +219,20 @@ try {
   if (staleMode) await verifyStaleWorker(id, settings);
   else if (reloadMode) await verifyReload(id, settings);
   else await verifyExtension(id, settings);
-} finally { await app.close(); }
+} finally {
+  try {
+    await app.close();
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+}
 
 async function verifyStaleWorker(id, settings) {
   await until(() => evaluate(settings.call, "!!document.querySelector('#reload-notice [data-kind=error]')"));
   assert.match(await evaluate(settings.call, "document.querySelector('#reload-notice').textContent"), /0\.1\.0/);
   assert.equal(await evaluate(settings.call, "[...document.querySelectorAll('[data-ready]')].every(section=>section.hidden)"), true);
-  const way = await app.page('http://localhost:3000/');
-  await until(() => evaluate(way.call, "document.title.includes('Way') && !!document.querySelector('h1')"));
+  const way = await app.page(origin);
+  await until(() => evaluate(way.call, "!!document.querySelector('h1')"));
   const root = await trigger(way, id);
   assert.match(nodeText(root), /Actualizá Feedback visual/);
   const picker = find(root, node => node.attributes?.includes('shield'));
@@ -205,8 +243,8 @@ async function verifyStaleWorker(id, settings) {
 
 async function verifyReload(id, settings) {
   await until(() => evaluate(settings.call, "document.querySelector('#folder-name')?.textContent === 'Sin configurar'"));
-  const way = await app.page('http://localhost:3000/');
-  await until(() => evaluate(way.call, "document.title.includes('Way') && !!document.querySelector('h1')"));
+  const way = await app.page(origin);
+  await until(() => evaluate(way.call, "!!document.querySelector('h1')"));
   const pageStart = await evaluate(way.call, 'performance.timeOrigin');
   await way.call('Runtime.enable');
   const exceptions = [];
@@ -264,7 +302,7 @@ async function verifyReload(id, settings) {
   await invalidate();
   await until(async () => !(await shadow(way)));
   assert.ok(!exceptions.some(message => message.includes('Extension context invalidated')));
-  console.log('Recarga real: borrador conservado, panel reabierto sin recargar Way y limpieza aun sin interacción');
+  console.log('Recarga real: borrador conservado, panel reabierto sin recargar la página y limpieza aun sin interacción');
 }
 
 async function verifyExtension(id, settings) {
@@ -277,8 +315,8 @@ async function verifyExtension(id, settings) {
   assert.deepEqual(configuredFonts.slice(0, 2), ['loaded', 'loaded']);
   assert.match(configuredFonts[2], /Geist/);
   assert.equal(await evaluate(settings.call, "document.querySelector('#project-select').dataset.slot"), 'native-select');
-  const way = await app.page('http://localhost:3000/');
-  await until(() => evaluate(way.call, "document.title.includes('Way') && !!document.querySelector('a[href=\"/signup\"]')"));
+  const way = await app.page(origin);
+  await until(() => evaluate(way.call, "!!document.querySelector('a[href=\"/signup\"]')"));
   const originalPath = await evaluate(way.call, "(history.replaceState(history.state,'',location.pathname+'?prueba=local#referencia'),location.pathname)");
   const field = await evaluate(way.call, `(()=>{
     const field=document.querySelector('input[type="email"]');
@@ -287,7 +325,7 @@ async function verifyExtension(id, settings) {
     return field.getBoundingClientRect().toJSON();
   })()`);
   const baseImage = (await way.call('Page.captureScreenshot', { format: 'png' })).data;
-  console.log('Way', originalPath);
+  console.log('Página de prueba', originalPath);
   let root = await trigger(way, id);
   assert.ok(find(root, node => node.attributes?.includes('toggle-group-item')));
   const modeIcons = ['Elemento', 'Texto', 'Área libre'].map(label => {
@@ -318,8 +356,8 @@ async function verifyExtension(id, settings) {
   const optionsTarget = await until(async () => (await app.send('Target.getTargets')).targetInfos
     .find(target => target.type === 'page' && target.url.startsWith('chrome-extension://' + id + '/options.html?web=')));
   const siteSettings = { targetId: optionsTarget.targetId, call: await app.attach(optionsTarget.targetId) };
-  assert.equal(new URL(optionsTarget.url).searchParams.get('web'), 'http://localhost:3000');
-  await until(() => evaluate(siteSettings.call, "document.querySelector('#project-webs')?.value === 'http://localhost:3000'"));
+  assert.equal(new URL(optionsTarget.url).searchParams.get('web'), origin);
+  await until(() => evaluate(siteSettings.call, `document.querySelector('#project-webs')?.value === ${JSON.stringify(origin)}`));
   await app.send('Target.activateTarget', { targetId: way.targetId });
   console.log('Panel arrastrado y engranaje abierto con la web activa');
   const candidate = await evaluate(way.call, `document.querySelector('a[href="/signup"]').getBoundingClientRect().toJSON()`);
@@ -340,7 +378,7 @@ async function verifyExtension(id, settings) {
   assert.match(firstResult, /Nuevo reporte/);
   const [first] = await optionsData(settings);
   assert.equal(first.details.selection.kind, 'dom');
-  assert.equal(first.details.url, 'http://localhost:3000/login');
+  assert.equal(first.details.url, origin + '/login');
   assert.equal(await evaluate(way.call, 'location.pathname'), originalPath);
   await saveEvidence(settings, first.id, 'dom');
   const domCheck = await pixelEvidence(settings, first.id, baseImage, field);
@@ -555,11 +593,11 @@ async function verifyExtension(id, settings) {
 
     const waitForDraftCount = count => until(() => evaluate(optionPage.call, `document.querySelectorAll('#drafts li:not([hidden]) details').length === ${count}`));
 
-    await evaluate(optionPage.call, `(document.querySelector('#project-name').value='Way',document.querySelector('#project-webs').value+=${JSON.stringify('\nhttps://previa.example')},true)`);
+    await evaluate(optionPage.call, `(document.querySelector('#project-name').value='Revisión web',document.querySelector('#project-webs').value+=${JSON.stringify('\nhttps://previa.example')},true)`);
     await setNative(destA);
     await visit('drafts.html');
     assert.equal(await evaluate(optionPage.call, "document.querySelectorAll('#drafts details').length"), 4);
-    assert.equal(await evaluate(optionPage.call, "[...document.querySelectorAll('[data-draft-project]')].every(row => row.textContent === 'Proyecto · Way')"), true);
+    assert.equal(await evaluate(optionPage.call, "[...document.querySelectorAll('[data-draft-project]')].every(row => row.textContent === 'Proyecto · Revisión web')"), true);
     await visit('options.html');
     assert.equal(await evaluate(optionPage.call, "document.querySelector('#rebuild').textContent"), 'Actualizar lista de reportes');
     await evaluate(optionPage.call, "document.querySelector('[aria-label=\"Qué hace Actualizar lista de reportes\"]').focus()");
@@ -591,10 +629,10 @@ async function verifyExtension(id, settings) {
     await selectProject('');
     await evaluate(optionPage.call, `(document.querySelector('#project-name').value='Otro proyecto',document.querySelector('#project-webs').value='https://separado.example',true)`);
     await setNative(destC);
-    const routes = await evaluate(optionPage.call, "(async()=>{const m=await import('./projects.js'); const p=await m.listProjects();return ['http://localhost:3000','https://previa.example','https://separado.example'].map(url=>m.forWeb(p,url)?.destination.name);})()");
+    const routes = await evaluate(optionPage.call, `(async()=>{const m=await import('./projects.js'); const p=await m.listProjects();return [${JSON.stringify(origin)},'https://previa.example','https://separado.example'].map(url=>m.forWeb(p,url)?.destination.name);})()`);
     assert.deepEqual(routes, ['reportes-a', 'reportes-a', 'reportes-c']);
 
-    await selectProject('Way');
+    await selectProject('Revisión web');
     await visit('drafts.html');
     const firstComment = 'Este botón debería ser grande';
     await saveFromOptions(3, firstComment);
@@ -616,7 +654,7 @@ async function verifyExtension(id, settings) {
     assert.doesNotMatch(await readFile(join(destA, 'index.html'), 'utf8'), new RegExp(shortId(area.id)));
     assert.equal((await optionsData(settings)).length, 3);
     await rm(join(areaFolder, 'reporte.md'), { recursive: true });
-    await selectProject('Way');
+    await selectProject('Revisión web');
     await visit('options.html');
     await setNative(destB);
     await visit('drafts.html');
@@ -679,18 +717,18 @@ async function verifyExtension(id, settings) {
     await selectProject('');
     await waitForDraftCount(3);
     const initialDrafts = await optionsData(optionPage);
-    const deleteWayDraft = "[...document.querySelectorAll('#drafts li')].find(row=>row.querySelector('[data-draft-project]').textContent==='Proyecto · Way').querySelector('[data-action=discard]').click()";
-    await evaluate(optionPage.call, deleteWayDraft);
+    const deleteReviewDraft = "[...document.querySelectorAll('#drafts li')].find(row=>row.querySelector('[data-draft-project]').textContent==='Proyecto · Revisión web').querySelector('[data-action=discard]').click()";
+    await evaluate(optionPage.call, deleteReviewDraft);
     await until(() => evaluate(optionPage.call, "document.querySelector('[role=alertdialog]')?.textContent.includes('¿Eliminar este borrador?')"));
     await evaluate(optionPage.call, "document.querySelector('[data-slot=alert-dialog-cancel]').click()");
     await until(() => evaluate(optionPage.call, "!document.querySelector('[role=alertdialog]')"));
     assert.equal((await optionsData(optionPage)).length, initialDrafts.length);
-    await evaluate(optionPage.call, deleteWayDraft);
+    await evaluate(optionPage.call, deleteReviewDraft);
     await until(() => evaluate(optionPage.call, "!!document.querySelector('[data-slot=alert-dialog-action]')"));
     await evaluate(optionPage.call, "document.querySelector('[data-slot=alert-dialog-action]').click()");
     await waitForDraftCount(2);
     const draftProjects = await evaluate(optionPage.call, "[...document.querySelectorAll('[data-draft-project]')].map(row => row.textContent).sort()");
-    assert.deepEqual(draftProjects, ['Proyecto · Otro proyecto', 'Proyecto · Way']);
+    assert.deepEqual(draftProjects, ['Proyecto · Otro proyecto', 'Proyecto · Revisión web']);
     await evaluate(optionPage.call, "document.querySelector('#delete-drafts').click()");
     await until(() => evaluate(optionPage.call, "document.querySelector('[role=alertdialog]')?.textContent.includes('¿Eliminar los 2 borradores?')"));
     await evaluate(optionPage.call, "document.querySelector('[data-slot=alert-dialog-action]').click()");
@@ -703,7 +741,7 @@ async function verifyExtension(id, settings) {
     app = startChrome();
     const reloaded = await app.send('Extensions.loadUnpacked', { path });
     assert.equal(reloaded.id, id);
-    const restartedWay = await app.page('http://localhost:3000/');
+    const restartedWay = await app.page(origin);
     await until(() => evaluate(restartedWay.call, "location.pathname==='/login' && !!document.querySelector('h1')"));
     const successToast = (root, reportSlug = '') => find(root, node =>
       node.attributes?.includes('data-sonner-toast') && node.attributes.includes('success') &&
