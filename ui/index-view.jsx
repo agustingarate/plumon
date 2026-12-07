@@ -41,6 +41,8 @@ const exportButton = renderToStaticMarkup(
   </Button>
 );
 
+const classifyButton = renderToStaticMarkup(<Button type="button" data-classify="" variant="outline" size="sm">Clasificar</Button>);
+
 const previewLabel = 'Ver captura en otra pestaña';
 const previewProps = { variant: 'outline', size: 'icon-sm', title: previewLabel, 'aria-label': previewLabel, 'data-capture': '' };
 const previewButton = renderToStaticMarkup(<Button type="button" {...previewProps}><Eye aria-hidden="true" /></Button>);
@@ -89,4 +91,4 @@ const exportDialog = renderToStaticMarkup(
 const chipTemplates = Object.fromEntries(Object.keys(statusIcons).map(icon => [icon, renderToStaticMarkup(
   <StatusChip label="__FIELD__" name="__VALUE__" color="#010203" icon={icon} />
 )]));
-process.stdout.write(JSON.stringify({ chipTemplates, search, link, exportButton, exportDialog, noticeMarkup, previewButton, previewLink }));
+process.stdout.write(JSON.stringify({ chipTemplates, classifyButton, search, link, exportButton, exportDialog, noticeMarkup, previewButton, previewLink }));

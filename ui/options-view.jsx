@@ -229,6 +229,18 @@ export function mountExports() {
   return mount(document.querySelector('#app'), <SettingsShell page="exports.html">
     <div id="state" role="status" /><Button id="grant" hidden>Autorizar lectura de reportes</Button>
     <div id="history" />
+    <dialog id="classification-dialog" aria-labelledby="classification-title">
+      <form className="export-layout" id="classification-form">
+        <h2 id="classification-title" className="font-semibold">Clasificar reporte</h2>
+        <p id="classification-comment" className="text-sm text-muted-foreground" />
+        <ClassificationFields prefix="edit" />
+        <div id="classification-notice" />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" id="classification-cancel">Cancelar</Button>
+          <Button type="submit">Guardar cambios</Button>
+        </div>
+      </form>
+    </dialog>
   </SettingsShell>);
 }
 

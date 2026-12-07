@@ -169,6 +169,9 @@ try {
   await until("document.querySelectorAll('[data-slot=checkbox]').length >= 8");
   assert.deepEqual(await run(rect), before);
   assert.equal(await run("document.querySelector('.shell-header h1').textContent"), 'Reportes');
+  await run("document.querySelector('[data-classify]').click(); document.querySelector('#edit-priority').value='Urgente'; document.querySelector('#classification-form').requestSubmit()");
+  await until("document.querySelector('.report[data-priority=Urgente]') !== null");
+  assert.equal(await run("document.querySelector('.report[data-priority=Urgente] .status-chip').style.getPropertyValue('--status-color')"), '#a92850');
   const historyURL = await run('location.href');
   for (const selector of ['.report nav [data-capture]', '.report .thumb']) {
     await run(`document.querySelector(${JSON.stringify(selector)}).click()`);

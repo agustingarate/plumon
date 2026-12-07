@@ -1,5 +1,5 @@
 import { classificationLines, reportChips, reportColors, reportFields } from './classification.js';
-import { chipTemplates, indexFont, indexLicense, indexStyles, indexSearch, indexButton, indexPreviewButton, indexPreviewLink, indexExportButton, indexExportDialog, indexExportScript } from './index-ui.js';
+import { chipTemplates, indexClassifyButton, indexFont, indexLicense, indexStyles, indexSearch, indexButton, indexPreviewButton, indexPreviewLink, indexExportButton, indexExportDialog, indexExportScript } from './index-ui.js';
 import { REPORT_ID } from './db.js';
 import { isReportFolder, matchesReportFolder, SESSION_FOLDER, shortId } from './names.js';
 
@@ -170,6 +170,7 @@ export function historyParts(reports, { sessionName, projectId, paletteProject, 
         <p class="url">${html(report.url)}</p>${quote}
         ${classification ? '<div class="report-chips">' + classification + '</div>' : ''}
         <nav aria-label="Archivos del reporte">
+          ${settings ? indexClassifyButton : ''}
           ${settings ? '' : reportLink(path + '/reporte.md', 'Markdown')}
           ${settings ? '' : reportLink(path + '/reporte.json', 'JSON')}
           ${settings ? indexPreviewButton : indexPreviewLink.replace('__CAPTURE__', () => capture)}

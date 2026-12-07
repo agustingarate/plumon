@@ -1,10 +1,11 @@
 import { allowExportFiles, downloadExport } from './export-files.js';
 import { notice } from './feedback.js';
 import { mountExports } from './options-view.js';
-import { projectChoices } from './classification.js';
+import { fillClassification, projectChoices, readClassification } from './classification.js';
+import { withFolderLock, WRITE_PERMISSION } from './db.js';
 import { listProjects } from './projects.js';
 import { agentOperation, isNative, queryFolderPermission, requestFolderPermission, withDestination } from './destination.js';
-import { historyParts, pageCapture, projectReports } from './report.js';
+import { historyParts, pageCapture, projectReports, updateClassification } from './report.js';
 import { setupExport } from './export-controls.js';
 
 mountExports();
@@ -40,6 +41,37 @@ async function load(project) {
   history.innerHTML = body;
 
   const recordsById = new Map(records.map(record => [record.id, record]));
+  const dialog = document.querySelector('#classification-dialog');
+  const form = document.querySelector('#classification-form');
+  const feedback = document.querySelector('#classification-notice');
+  let editing;
+  history.addEventListener('click', event => {
+    const button = event.target.closest('[data-classify]');
+    if (!button) return;
+    editing = recordsById.get(button.closest('.report').dataset.id);
+    fillClassification(form, projectChoices(project), editing.classification);
+    document.querySelector('#classification-comment').textContent = editing.comment;
+    notice(feedback);
+    dialog.showModal();
+  });
+  document.querySelector('#classification-cancel').onclick = () => dialog.close();
+  dialog.addEventListener('cancel', event => { if (form.inert) event.preventDefault(); });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (form.inert) return;
+    form.inert = true;
+    try {
+      if (!isNative(dest) && await requestFolderPermission(dest, WRITE_PERMISSION) !== 'granted') {
+        throw new Error('Autorizá la escritura en la carpeta del proyecto para guardar la clasificación.');
+      }
+      const values = readClassification(form);
+      await withFolderLock(() => withDestination(dest, folder => updateClassification(folder, project.id, editing, values, project)));
+      location.replace('exports.html?project=' + encodeURIComponent(project.id));
+    } catch (error) {
+      if (error.record) editing = error.record;
+      notice(feedback, 'No se pudo completar el guardado', { kind: 'error', description: error.message });
+    } finally { form.inert = false; }
+  });
   const capture = record => withDestination(dest, folder =>
     pageCapture(folder, project.id, record.url, record.id, record.relativePath));
   const imageURLs = new Map();

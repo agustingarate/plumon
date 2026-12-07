@@ -58,3 +58,8 @@ code { font-family: var(--feedback-font-mono); }
 .status-add input:not([type=color]){height:2rem}
 .classification-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr));gap:.65rem}
 .classification-fields [data-slot=native-select-wrapper]{width:100%}
+#classification-dialog{margin:auto;width:min(38rem,calc(100% - 2rem));max-height:90dvh;overflow:auto;background:var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:.8rem}
+#classification-dialog::backdrop{background:rgb(0 0 0 / .45)}
+#classification-form{display:grid;gap:1rem;padding:1.25rem}
+#classification-comment{overflow-wrap:anywhere}
+#classification-notice:empty{display:none}
