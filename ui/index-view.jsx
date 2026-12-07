@@ -75,7 +75,7 @@ const exportDialog = renderToStaticMarkup(
       <footer><p id="export-count" role="status"></p><div id="export-message" />
         <div className="export-actions"><div className="copy-control"><Button id="export-copy" variant="outline"><Copy data-icon="inline-start" />Copiar</Button><NativeSelect id="export-copy-target" aria-label="Contenido para copiar" /></div>
           <Button id="export-open">Abrir chat</Button></div>
-        <div id="export-reopen"></div><Button id="export-advanced" size="sm" variant="link" hidden>Continuar en Configuración</Button>
+        <div id="export-reopen"></div><Button id="export-advanced" size="sm" variant="link" hidden>Continuar en Reportes</Button>
       </footer>
     </div>
   </dialog>

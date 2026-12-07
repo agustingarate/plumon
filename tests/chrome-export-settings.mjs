@@ -130,6 +130,7 @@ try {
   await run("document.querySelector('a[data-page=\"exports.html\"]').click()");
   await until("document.querySelectorAll('[data-slot=checkbox]').length >= 8");
   assert.deepEqual(await run(rect), before);
+  assert.equal(await run("document.querySelector('.shell-header h1').textContent"), 'Reportes');
   const historyURL = await run('location.href');
   for (const selector of ['.report nav [data-capture]', '.report .thumb']) {
     await run(`document.querySelector(${JSON.stringify(selector)}).click()`);
