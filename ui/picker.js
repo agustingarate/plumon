@@ -59,7 +59,7 @@ import { markColor } from './mark-colors';
   async function send(type, values = {}) {
     try {
       const response = await chrome.runtime.sendMessage({ channel, type, ...values });
-      if (!response?.ok) throw Object.assign(new Error(response?.error || 'La extensión no está disponible.'), { code: response?.code });
+      if (!response?.ok) throw Object.assign(new Error(response?.error || 'La extensión no está disponible.'), { code: response?.code, confirmed: response?.confirmed });
       return response;
     } catch (reason) {
       if (!contextIsValid()) dispose?.();
@@ -348,6 +348,7 @@ import { markColor } from './mark-colors';
     let viewRevision = 0;
     let draftId;
     let pendingDraftAction = false;
+    let confirmed = null;
 
     const history = compatible ? reportHistory({
       container: byId('panel-history'), layer: historyLayer, listen, signal: aborter.signal,
@@ -854,6 +855,7 @@ import { markColor } from './mark-colors';
     listen(options, 'click', () => { void send('options').catch(showError); });
     function setDraftBusy(busy) {
       pendingDraftAction = busy;
+      textarea.readOnly = !!confirmed;
       textarea.disabled = discard.disabled = close.disabled = reportMode.disabled = busy;
       save.disabled = busy || !textarea.value.trim();
     }
@@ -862,6 +864,8 @@ import { markColor } from './mark-colors';
       clearTimeout(previewTimer);
       previewRevision++;
       draftId = pinned = point = baseline = null;
+      confirmed = null;
+      textarea.readOnly = false;
       textarea.value = '';
       preview.width = preview.height = 0;
       phase = 'pick';
@@ -898,6 +902,10 @@ import { markColor } from './mark-colors';
         void history.refresh();
         notifySaved(result.folder + '/' + result.relativePath);
       } catch (reason) {
+        if (reason.confirmed) {
+          confirmed = reason.confirmed;
+          textarea.value = confirmed.comment;
+        }
         showError(reason);
       } finally {
         setDraftBusy(false);

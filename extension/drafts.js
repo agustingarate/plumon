@@ -134,6 +134,12 @@ function renderDraft(draft) {
     const save = controls.querySelector('[data-action="save"]');
     const grant = controls.querySelector('[data-action="grant"]');
     const status = controls.querySelector('[data-draft-notice]');
+    function applyConfirmed() {
+      if (!draft.confirmed) return;
+      textarea.value = draft.confirmed.comment;
+      textarea.readOnly = true;
+    }
+    applyConfirmed();
     save.disabled = !textarea.value.trim();
     grant.hidden = !draft.destination || isNative(draft.destination);
     grant.disabled = true;
@@ -184,6 +190,8 @@ function renderDraft(draft) {
         notice(status, 'No se pudo guardar el reporte', { kind: 'error', description: error.message });
         const current = await getDraft(draft.id).catch(() => null);
         if (current?.destination) {
+          draft.confirmed = current.confirmed;
+          applyConfirmed();
           draft.destination = current.destination;
           draft.placement = current.placement;
           updateDraftCount();

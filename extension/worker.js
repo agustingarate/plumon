@@ -205,7 +205,11 @@ async function writeDraft(draft) {
         details.project = draft.placement.project;
         details.session = draft.placement.session;
       }
-      await publishReport(directory, { ...draft, details, png: image.blob });
+      await publishReport(directory, { ...draft, details, png: image.blob }, async report => {
+        draft.confirmed = { comment: report.comment };
+        draft.comment = report.comment;
+        await putDraft(draft);
+      });
       await removeDraft(draft.id);
     });
   } catch (error) {
@@ -218,7 +222,9 @@ async function writeDraft(draft) {
       ImageTooLargeError: error.message,
     };
     const reason = messages[error.name] ?? 'No se pudo completar la escritura o actualizar el índice.';
-    fail(reason + ' El borrador sigue disponible para reintentar.', 'write-error');
+    throw Object.assign(new Error(draft.confirmed
+      ? 'El reporte está confirmado. Reintentá para actualizar el índice; el comentario ya está guardado.'
+      : reason + ' El borrador sigue disponible para reintentar.'), { code: 'write-error', confirmed: draft.confirmed });
   }
   const relativePath = draft.placement ? draft.placement.session.directory + '/' + draft.placement.reportDirectory : draft.id;
   return { folder: folder.name, relativePath, project: publicProject(project) };
@@ -237,9 +243,9 @@ async function draftAction(message, sender, fromOptions) {
       await removeDraft(draft.id);
       return {};
     }
-    draft.comment = validComment(message.comment);
+    if (!draft.confirmed) draft.comment = validComment(message.comment);
     await putDraft(draft);
-    if (message.type === 'edit') return {};
+    if (message.type === 'edit') return { confirmed: draft.confirmed };
     if (!draft.comment.trim()) fail('Escribí un comentario para guardar.');
     return withFolderLock(() => writeDraft(draft));
   });
@@ -288,7 +294,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }
     if (message.type === 'preview') {
       const draft = await getOwnedDraft(message.id, sender, fromOptions);
-      const image = await imageWithComment(draft.png, validComment(message.comment), message.full === true ? undefined : 520);
+      const image = await imageWithComment(draft.png, draft.confirmed?.comment ?? validComment(message.comment), message.full === true ? undefined : 520);
       return { dataUrl: await previewDataUrl(image.blob) };
     }
     if (['edit', 'save', 'discard'].includes(message.type)) return draftAction(message, sender, fromOptions);
@@ -299,7 +305,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     ok: false, error: error.code ? error.message : (message.type === 'capture'
       ? 'Chrome no pudo confirmar la captura. Volvé a marcar con esta pestaña activa.'
       : 'La operación quedó pendiente. Probá de nuevo desde Opciones.'),
-    code: error.code || 'error',
+    code: error.code || 'error', confirmed: error.confirmed,
   }));
   return true;
 });
