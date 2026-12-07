@@ -1,3 +1,4 @@
+import { mountCaptureViewer } from './capture-viewer';
 import { notice } from '../extension/feedback.js';
 import geist from '../extension/assets/geist.woff2';
 import sonnerStyles from 'sonner/dist/styles.css';
@@ -312,6 +313,14 @@ import { markColor } from './mark-colors';
     const hint = byId('panel-hint');
     const editor = byId('panel-editor');
     const preview = byId('panel-preview');
+    const captureViewer = mountCaptureViewer(view);
+    const expand = byId('panel-expand');
+    expand.addEventListener('click', () => {
+      if (!draftId || pendingDraftAction) return;
+      const id = draftId;
+      const comment = textarea.value;
+      void captureViewer.open(async () => (await send('preview', { id, comment, full: true })).dataUrl, expand);
+    });
     const textarea = byId('feedback-comment');
     const save = byId('panel-save');
     const discard = byId('panel-discard');
@@ -359,6 +368,7 @@ import { markColor } from './mark-colors';
 
     function teardown() {
       if (aborter.signal.aborted) return;
+      captureViewer.destroy();
       panelSize.disconnect();
       aborter.abort();
       clearTimeout(previewTimer);
@@ -755,6 +765,11 @@ import { markColor } from './mark-colors';
       rememberReportMode();
     });
     listen(window, 'keydown', event => {
+      if (event.key === 'Escape' && captureViewer.isOpen) {
+        suppress(event);
+        captureViewer.close();
+        return;
+      }
       if (event.key !== 'Escape' || phase === 'paused' || event.defaultPrevented || !checkContext()) return;
       event.preventDefault();
       event.stopPropagation();

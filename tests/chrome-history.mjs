@@ -155,6 +155,27 @@ try {
   await ui('q("#report-mode").click()');
   await ui('q("#report-mode").click()');
   assert.equal(await ui('q("textarea").value'), 'Borrador de prueba');
+  const currentComment = 'Comentario reciente para ampliar sin esperar la miniatura';
+  await ui(`(q('textarea').value=${JSON.stringify(currentComment)},q('textarea').dispatchEvent(new Event('input',{bubbles:true})),q('#panel-expand').click())`);
+  await until(() => ui('q(".capture-viewer img")?.naturalWidth > 520'), 'captura ampliada a resolución completa');
+  assert.equal(await ui('q(".capture-viewer-stage").dataset.fit'), 'true');
+  const expectedPreview = await evaluate(settings, `(async()=>{
+    const [draft] = await (await import('./db.js')).listDrafts();
+    return (await chrome.runtime.sendMessage({channel:'feedback-visual',type:'preview',id:draft.id,comment:${JSON.stringify(currentComment)},full:true})).dataUrl;
+  })()`);
+  assert.equal(await ui('q(".capture-viewer img").src'), expectedPreview);
+  await writeFile(join(output, 'captura-ampliada.png'), Buffer.from((await tab.call('Page.captureScreenshot')).data, 'base64'));
+  await tab.call('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: false });
+  assert.equal(await ui('q(".capture-viewer").scrollWidth <= q(".capture-viewer").clientWidth'), true);
+  await writeFile(join(output, 'captura-ampliada-320.png'), Buffer.from((await tab.call('Page.captureScreenshot')).data, 'base64'));
+  await tab.call('Emulation.clearDeviceMetricsOverride');
+  await button('100 %');
+  assert.equal(await ui('q(".capture-viewer-stage").dataset.fit'), 'false');
+  assert.equal(await ui('q(".capture-viewer img").getBoundingClientRect().width === q(".capture-viewer img").naturalWidth'), true);
+  await tab.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
+  assert.equal(await ui('q(".capture-viewer").open'), false);
+  assert.equal(await ui('q("textarea").value'), currentComment);
+  await until(() => ui('this.activeElement?.id === "panel-expand"'), 'foco en miniatura después de Esc');
   await save('Corregir el botón');
   await see('1 reporte en esta pantalla');
   assert.equal(await evaluate(settings, "import('./projects.js').then(async m => (await m.listProjects())[0].session.id)"), before.session.id);

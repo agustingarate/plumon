@@ -288,7 +288,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     }
     if (message.type === 'preview') {
       const draft = await getOwnedDraft(message.id, sender, fromOptions);
-      const image = await imageWithComment(draft.png, validComment(message.comment), 520);
+      const image = await imageWithComment(draft.png, validComment(message.comment), message.full === true ? undefined : 520);
       return { dataUrl: await previewDataUrl(image.blob) };
     }
     if (['edit', 'save', 'discard'].includes(message.type)) return draftAction(message, sender, fromOptions);

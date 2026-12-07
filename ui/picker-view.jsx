@@ -83,8 +83,8 @@ function PickerView({ initialMode, initialColor, paused, onModeChange, onColorCh
         <p id="panel-hint" className="hint text-sm text-muted-foreground" role="status" />
         <div id="panel-history" />
         <div id="panel-editor" className="flex flex-col gap-3" hidden>
-          <canvas id="panel-preview" className="rounded-md border bg-muted" role="img"
-            aria-label="Vista previa del PNG con la marca y el comentario" />
+          <Button id="panel-expand" type="button" variant="ghost" className="h-auto p-0" aria-label="Ampliar captura"><canvas id="panel-preview" className="rounded-md border bg-muted" role="img"
+            aria-label="Vista previa del PNG con la marca y el comentario" /></Button>
           <FieldGroup>
             <Field className="gap-2">
               <FieldLabel htmlFor="feedback-comment">Comentario</FieldLabel>
