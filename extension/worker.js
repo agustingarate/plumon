@@ -2,12 +2,14 @@ import {
   getDraft, putDraft, removeDraft, withDraftLock, withFolderLock,
   REPORT_ID, WRITE_PERMISSION,
 } from './db.js';
-import { assertIndexTarget, COMMENT_LIMIT, pageCapture, pageReports, pngDimensions, publicUrl, publishReport, zonedDate } from './report.js';
+import { assertIndexTarget, COMMENT_LIMIT, exportReportData, locateReport, pageCapture, pageReports, pngDimensions, publicUrl, publishReport, zonedDate } from './report.js';
 import { isNative, queryFolderPermission, withDestination } from './destination.js';
 import { closeSession, forWeb, listProjects, publicProject, sessionForSave, startSession, webOrigin } from './projects.js';
 import { reportFields } from './classification.js';
 import { reportFolderName } from './names.js';
 import { imageWithComment, previewDataUrl } from './image-note.js';
+import { getProjectSource, readProjectSource } from './agent-projects.js';
+import { destinationPath, openExportChat, writeManifest } from './export-destination.js';
 
 const channel = 'feedback-visual';
 const protocol = 9;
@@ -265,6 +267,32 @@ async function draftAction(message, sender, fromOptions) {
   });
 }
 
+async function reportExport(message, sender) {
+  const { url } = publicUrl(sender.tab.url);
+  const project = forWeb(await listProjects(), webOrigin(url));
+  const dest = project?.destination;
+  if (!dest) fail('El reporte ya no está disponible en esta página.', 'report-missing');
+  let report;
+  try {
+    ({ report } = await withDestination(dest, folder => locateReport(folder, project.id, url, message.id, message.path)));
+  } catch { fail('No se pudo leer el reporte. Revisá el acceso a la carpeta en Configuración.', 'history-read'); }
+
+  if (message.type === 'export-project-import') {
+    const params = new URLSearchParams({ project: project.id, ids: report.id, agent: message.agent, import: '1' });
+    await chrome.tabs.create({ url: chrome.runtime.getURL('exports.html') + '#' + params });
+    return {};
+  }
+  const root = await destinationPath(project);
+  if (message.type === 'export-manifest') {
+    if (typeof message.prompt !== 'string' || message.prompt.length > 64 * 1024) fail('La selección supera el tamaño permitido.', 'export-size');
+    if (!isNative(dest) && await queryFolderPermission(dest, WRITE_PERMISSION) !== 'granted') {
+      fail('Autorizá la escritura en Configuración para guardar la selección.', 'destination-permission');
+    }
+    return { path: await writeManifest(dest, root || dest.name, message.prompt) };
+  }
+  return { report: exportReportData(report), projectId: project.id, root, folderName: dest.name };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.id !== chrome.runtime.id || message?.channel !== channel) return false;
   const fromOptions = [optionsUrl, chrome.runtime.getURL('drafts.html')].includes(sender.url?.split(/[?#]/, 1)[0]);
@@ -278,6 +306,22 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
       if (message.state) {
         await chrome.storage.session.set({ [key]: { ...message.state, origin: webOrigin(sender.url) } });
       } else await chrome.storage.session.remove(key);
+      return {};
+    }
+    if (!fromOptions && ['share-report', 'export-manifest', 'export-project-import'].includes(message.type)) {
+      return reportExport(message, sender);
+    }
+    if (!fromOptions && message.type === 'export-projects') {
+      if (!['codex', 'cursor', 'claude', 'cowork'].includes(message.agent)) return { paths: [] };
+      const source = await getProjectSource(message.agent);
+      if (!source || await queryFolderPermission(source, { mode: 'read' }) !== 'granted') return { paths: [] };
+      return { paths: await readProjectSource(source) };
+    }
+    if (!fromOptions && message.type === 'open-export-chat') {
+      const link = typeof message.link === 'string' && message.link.length <= 10000 && URL.canParse(message.link) && new URL(message.link);
+      if (!link || !['codex://new', 'claude://cowork/new', 'claude://code/new', 'cursor://anysphere.cursor-deeplink/prompt']
+          .includes(link.protocol + '//' + link.host + link.pathname)) fail('El enlace del agente no está disponible.', 'export-link');
+      await openExportChat(message.link);
       return {};
     }
     if (!fromOptions && ['page-reports', 'report-image'].includes(message.type)) {

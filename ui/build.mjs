@@ -71,6 +71,7 @@ try {
     indexClassifyButton: classifyButton,
     indexExportButton: exportButton,
     indexExportDialog: exportDialog,
+    indexExportStyles: await readFile('ui/export.css', 'utf8'),
     indexFont: 'data:font/woff2;base64,' + geist.toString('base64'),
     indexLicense: license.replaceAll('--', '—'),
     indexStyles: stylesheet,

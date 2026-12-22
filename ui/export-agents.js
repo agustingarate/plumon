@@ -10,18 +10,23 @@ export function localPath(url) {
 
 const taskInstructions = 'La implementación de cada reporte se debe hacer en una tarea independiente, identificada por el ID del reporte. Mostrá la lista de tareas propuestas y preguntale al usuario si confirma la creación y el inicio de las tareas y qué modelo quiere usar. Si el modelo se elige en la interfaz, pedile que lo seleccione allí. Esperá la confirmación y la elección del modelo antes de crear las tareas o hacer cambios. Solicitá los permisos que correspondan para ejecutarlas.';
 
-export function manifestPrompt(path, separate) {
-  const reference = 'Leé el archivo local con la selección completa y las rutas de las capturas: ' + path;
-  return separate ? taskInstructions + '\n\n' + reference : reference;
+function folderInstructions(name) {
+  return 'Buscá la carpeta local de reportes «' + name + '» entre los archivos a los que tenés acceso. Las rutas que empiezan con ese nombre indican dónde están los archivos originales dentro de esa carpeta.';
 }
 
-export function exportPrompt(reports, { repository, figma, separate }) {
+export function manifestPrompt(path, separate, reportFolder) {
+  const reference = 'Leé el archivo local con la selección completa y las rutas de las capturas: ' + path;
+  return [separate && taskInstructions, reportFolder && folderInstructions(reportFolder), reference].filter(Boolean).join('\n\n');
+}
+
+export function exportPrompt(reports, { repository, figma, separate, reportFolder }) {
   const task = figma
     ? 'Usá el MCP de Figma para exportar los reportes seleccionados a esta página: ' + figma +
       '\nCreá un frame por ID con el PNG original y el comentario como texto editable. Agrupá los frames por sesión. Si el frame con ese ID ya existe, actualizalo.'
     : 'Resolvé los reportes seleccionados en Plumon. Revisá la captura y el contexto de cada reporte, localizá el código relevante y verificá el resultado.';
   const parts = separate ? [taskInstructions, task] : [task];
   if (repository && !figma) parts.push('Repositorio del proyecto: ' + repository);
+  if (reportFolder) parts.push(folderInstructions(reportFolder));
   for (const report of reports) {
     parts.push([
       'Reporte ' + report.id + ' · ' + report.session,

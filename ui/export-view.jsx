@@ -1,0 +1,65 @@
+import { Share2, Copy, TriangleAlert } from 'lucide-react';
+import { Alert, AlertTitle, AlertDescription } from './components/alert';
+import { Button } from './components/button';
+import { Field, FieldGroup, FieldLabel } from './components/field';
+import { NativeSelect, NativeSelectOption } from './components/native-select';
+import { Input } from './components/input';
+import { Separator } from './components/separator';
+import { agentIcons, FigmaMark } from './agent-icons';
+import { ClassificationFields } from './classification-fields';
+import { agents } from './export-agents';
+
+const destinations = [['Figma', FigmaMark], ['Claude', agentIcons.claude], [agents.codex, agentIcons.codex], ['Cursor', agentIcons.cursor]];
+export function ExportButton({ scope, label, onClick }) {
+  return (
+    <Button type="button" variant="outline" size="sm" className="text-foreground" data-export={scope} onClick={onClick} aria-label={label} title={label + ' · ' + destinations.map(([name]) => name).join(' · ')}>
+      <Share2 data-icon="inline-start" aria-hidden="true" />
+      <Separator orientation="vertical" className="export-divider" />
+      <span className="export-icons" aria-hidden="true">
+        {destinations.slice(0, 3).map(([name, Icon]) => <span key={name} data-brand={name}><Icon /></span>)}
+        {destinations.length > 3 && <small>+{destinations.length - 3}</small>}
+      </span>
+    </Button>
+  );
+}
+
+function Choice({ id, label, options }) {
+  return <Field><FieldLabel htmlFor={id}>{label}</FieldLabel><NativeSelect id={id} className="export-select">
+    {options.map(([value, name]) => <NativeSelectOption key={value} value={value}>{name}</NativeSelectOption>)}
+  </NativeSelect></Field>;
+}
+
+export function ExportDialog() {
+  return (
+    <dialog id="export-dialog" aria-labelledby="export-title">
+      <div className="export-layout">
+        <div className="export-heading"><h2 id="export-title">Exportar reportes</h2>
+          <Button id="export-close" variant="ghost" size="sm">Cerrar</Button></div>
+        <figure id="export-summary" className="export-comment" hidden><figcaption>Comentario del reporte</figcaption><blockquote /></figure>
+        <div id="export-filters"><ClassificationFields prefix="export" /></div>
+        <div id="export-list" aria-label="Reportes para exportar"></div>
+        <FieldGroup className="export-fields">
+          <Field>
+            <FieldLabel id="export-agent-label" htmlFor="export-agent-trigger">Agente</FieldLabel>
+            <div id="export-agent-menu" />
+            <select id="export-agent" hidden>
+              {Object.entries(agents).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+            </select>
+          </Field>
+          <Choice id="export-task" label="Acción" options={[['resolve', 'Resolver reportes'], ['figma', 'Enviar a Figma']]} />
+          <div id="export-mode-field"><Choice id="export-mode" label="Tareas" options={[['together', 'Una tarea'], ['separate', 'Una tarea por reporte']]} /></div>
+          <Field id="export-figma-field" hidden><FieldLabel htmlFor="export-figma">Enlace a la página de Figma</FieldLabel>
+            <Input id="export-figma" type="url" placeholder="https://www.figma.com/design/…?node-id=…" /><div id="export-figma-notice" /></Field>
+          <Field><FieldLabel htmlFor="export-project">Proyecto en el agente</FieldLabel><div id="export-project-menu" /></Field>
+        </FieldGroup>
+        <div id="export-project-import" />
+        <Alert id="export-figma-alert" hidden><TriangleAlert aria-hidden="true" /><AlertTitle>Conexión con Figma</AlertTitle><AlertDescription>Conectá el MCP remoto de Figma en el agente elegido y verificá que tengas permiso de edición en la página.</AlertDescription></Alert>
+        <footer><p id="export-count" role="status"></p><div id="export-message" />
+          <div className="export-actions"><div className="copy-control"><Button id="export-copy" variant="outline"><Copy data-icon="inline-start" />Copiar</Button><NativeSelect id="export-copy-target" aria-label="Contenido para copiar" /></div>
+            <Button id="export-open">Abrir chat</Button></div>
+          <div id="export-reopen"></div><Button id="export-advanced" size="sm" variant="link" hidden>Continuar en Reportes</Button>
+        </footer>
+      </div>
+    </dialog>
+  );
+}

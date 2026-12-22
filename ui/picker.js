@@ -1,3 +1,5 @@
+import { mountPageExport } from './page-export';
+import exportStyles from './export.css';
 import { mountCaptureViewer } from './capture-viewer';
 import { fillClassification, projectChoices, readClassification, classificationInputs } from '../extension/classification';
 import { notice } from '../extension/feedback.js';
@@ -225,9 +227,10 @@ import { markColor } from './mark-colors';
 
   function styleShadow(shadow, uiCss) {
     const sheet = new CSSStyleSheet();
-    sheet.replaceSync(uiCss + '\n' + sonnerStyles + `
+    sheet.replaceSync(uiCss + '\n' + sonnerStyles + '\n' + exportStyles + `
       :host{--popover:var(--card);--popover-foreground:var(--card-foreground)}
       *,*::before,*::after{box-sizing:border-box} [hidden]{display:none!important}
+      #export-dialog{pointer-events:auto;font:14px/1.5 var(--feedback-font-sans)}
       .shield{position:fixed;inset:0;pointer-events:auto;cursor:crosshair;touch-action:none}
       .report-pin{pointer-events:auto;position:fixed;display:grid;place-items:center;min-width:24px;height:24px;
         border-radius:999px;border:2px solid white;background:color-mix(in srgb,var(--mark),black 28%);color:white;cursor:pointer;
@@ -297,7 +300,9 @@ import { markColor } from './mark-colors';
     const masks = node('div', { class: 'masks', 'aria-hidden': 'true' });
     const view = node('div');
     const historyLayer = node('div', { class: 'marks', hidden: '' });
-    shadow.append(shield, masks, marks, historyLayer, view);
+    const exportContainer = node('div');
+    shadow.append(shield, masks, marks, historyLayer, view, exportContainer);
+    const pageExport = mountPageExport(exportContainer, send, showError);
     let mode = paused?.mode ?? 'dom';
     let color = markColor(paused?.color);
     const { notifySaved, unmount } = mountPickerView(view, {
@@ -327,6 +332,7 @@ import { markColor } from './mark-colors';
     });
     const textarea = byId('feedback-comment');
     const save = byId('panel-save');
+    const share = byId('panel-share');
     const discard = byId('panel-discard');
     const error = byId('panel-error');
     const projectLine = byId('panel-project');
@@ -356,7 +362,7 @@ import { markColor } from './mark-colors';
 
     const history = compatible ? reportHistory({
       container: byId('panel-history'), layer: historyLayer, listen, signal: aborter.signal,
-      send, phase: () => phase, viewport, rectsFor, clipToScrollContainers, textTarget, excludedText,
+      send, share: (report, trigger) => pageExport.open(report, trigger), phase: () => phase, viewport, rectsFor, clipToScrollContainers, textTarget, excludedText,
       draw, pin, placePanel, onError: showError,
     }) : null;
 
@@ -373,6 +379,7 @@ import { markColor } from './mark-colors';
 
     function teardown() {
       if (aborter.signal.aborted) return;
+      pageExport.close();
       captureViewer.destroy();
       panelSize.disconnect();
       aborter.abort();
@@ -770,6 +777,13 @@ import { markColor } from './mark-colors';
       rememberReportMode();
     });
     listen(window, 'keydown', event => {
+      if (pageExport.isOpen) {
+        if (event.key === 'Escape') {
+          suppress(event);
+          pageExport.close();
+        }
+        return;
+      }
       if (event.key === 'Escape' && captureViewer.isOpen) {
         suppress(event);
         captureViewer.close();
@@ -789,8 +803,10 @@ import { markColor } from './mark-colors';
       if (document.visibilityState === 'visible' && checkContext()) {
         void refreshProject();
         void history?.refresh();
+        pageExport.reloadProjects();
       }
     });
+    listen(window.navigation, 'currententrychange', pageExport.close);
     listen(window, 'focus', checkContext);
     listen(window, 'pagehide', teardown);
 
@@ -850,7 +866,7 @@ import { markColor } from './mark-colors';
     }
     for (const input of classificationInputs(editor)) listen(input, 'change', persistEdit);
     listen(textarea, 'input', () => {
-      save.disabled = !textarea.value.trim();
+      save.disabled = share.disabled = !textarea.value.trim();
       persistEdit();
       const revision = ++previewRevision;
       clearTimeout(previewTimer);
@@ -868,7 +884,7 @@ import { markColor } from './mark-colors';
       for (const input of classificationInputs(editor)) input.disabled = busy || !!confirmed;
       textarea.readOnly = !!confirmed;
       textarea.disabled = discard.disabled = close.disabled = reportMode.disabled = busy;
-      save.disabled = busy || !textarea.value.trim();
+      save.disabled = share.disabled = busy || !textarea.value.trim();
     }
 
     function resetPicker() {
@@ -900,19 +916,22 @@ import { markColor } from './mark-colors';
         setDraftBusy(false);
       }
     });
-    listen(save, 'click', async () => {
+    async function saveReport(button) {
       if (phase !== 'edit' || pendingDraftAction || !textarea.value.trim()) return;
       clearTimeout(previewTimer);
       setDraftBusy(true);
-      save.textContent = 'Guardando…';
+      const label = button.textContent;
+      button.textContent = 'Guardando…';
       notice(error);
       try {
+        const id = draftId;
         const result = await send('save', draftFields());
         if (aborter.signal.aborted) return;
         resetPicker();
         showProject(result.project);
         void history.refresh();
         notifySaved(result.folder + '/' + result.relativePath);
+        if (button === share) void pageExport.open({ id, relativePath: result.relativePath }, view.querySelector('[data-state="on"]'));
       } catch (reason) {
         if (reason.confirmed) {
           confirmed = reason.confirmed;
@@ -922,9 +941,11 @@ import { markColor } from './mark-colors';
         showError(reason);
       } finally {
         setDraftBusy(false);
-        save.textContent = 'Guardar reporte';
+        button.textContent = label;
       }
-    });
+    }
+    listen(save, 'click', () => saveReport(save));
+    listen(share, 'click', () => saveReport(share));
     if (!compatible) {
       panel.dataset.stale = '';
       shield.hidden = true;

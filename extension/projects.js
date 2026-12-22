@@ -53,6 +53,7 @@ export function updateProject(id, fields, destination) {
     if (destination) {
       result.destination = destination;
       delete result.folderLink;
+      delete result.destinationPath;
       if (current?.destination) finishSession(result);
     }
     await putSetting('projects', [...projects.filter(project => project.id !== result.id), result]);

@@ -1,12 +1,13 @@
-import { allowExportFiles, downloadExport } from './export-files.js';
 import { notice } from './feedback.js';
 import { mountExports } from './options-view.js';
 import { fillClassification, projectChoices, readClassification } from './classification.js';
 import { withFolderLock, WRITE_PERMISSION } from './db.js';
 import { listProjects } from './projects.js';
-import { agentOperation, isNative, queryFolderPermission, requestFolderPermission, withDestination } from './destination.js';
+import { isNative, queryFolderPermission, requestFolderPermission, withDestination } from './destination.js';
 import { historyParts, pageCapture, projectReports, updateClassification } from './report.js';
 import { setupExport } from './export-controls.js';
+import { exportSettingsKey, reportPaths } from './export-paths.js';
+import { destinationPath, openExportChat, writeManifest } from './export-destination.js';
 
 mountExports();
 const source = document.querySelector('#project-select');
@@ -31,7 +32,6 @@ async function load(project) {
     };
     return;
   }
-  const token = isNative(dest) ? dest : project.folderLink;
   const records = await withDestination(dest, folder => projectReports(folder, project.id));
   const { body, styles } = historyParts(records, { projectId: project.id, paletteProject: project, settings: true });
   const style = document.createElement('style');
@@ -100,43 +100,33 @@ async function load(project) {
       imageURL(record).then(url => { target.src = url; }).catch(() => { target.alt = 'Captura no disponible'; });
     }
   });
-  let root = request?.root || '';
-  // A previously configured helper is optional for a Chrome-selected folder.
-  if (!root && token && await chrome.permissions.contains({ permissions: ['nativeMessaging'] })) {
-    try { root = await agentOperation('destination-path', { destination: token.id }); } catch {}
-  }
-  const exported = new Map();
+  const root = request?.root || await destinationPath(project);
+  const folder = root || dest.name;
+  const settingsKey = exportSettingsKey(project.id);
   setupExport({
     selection: request,
+    settings: (await chrome.storage.local.get(settingsKey))[settingsKey],
+    remember: settings => chrome.storage.local.set({ [settingsKey]: settings }),
     choices: projectChoices(project),
     observePreview: image => { if (image) observer.observe(image); },
-    usesDownloads: !root,
-    async prepare(items) {
-      if (root) return;
-      await allowExportFiles();
-      for (const item of items) {
-        const record = recordsById.get(item.id);
-        const path = await downloadExport(record.id + '/captura.png', () => capture(record),
-          'export-png:' + project.id + ':' + record.id + ':' + record.date.iso);
-        exported.set(item.id, path);
-      }
-    },
+    reportFolder: root ? '' : dest.name,
     context(item) {
       const record = recordsById.get(item.id);
-      const prefix = (root || dest.name).replace(/[/\\]$/, '') + '/' + record.relativePath + '/';
-      return { ...item, url: record.url, png: exported.get(item.id) || prefix + 'captura.png', markdown: root ? prefix + 'reporte.md' : '' };
+      return { ...item, url: record.url, ...reportPaths(folder, record.relativePath) };
     },
-    async openChat(link) {
-      const key = crypto.randomUUID();
-      await chrome.storage.session.set({ ['export-link:' + key]: link });
-      try { await chrome.tabs.create({ url: chrome.runtime.getURL('launch.html#' + key) }); }
-      catch (error) { await chrome.storage.session.remove('export-link:' + key); throw error; }
-    },
+    openChat: openExportChat,
     async saveManifest(prompt) {
-      await allowExportFiles();
-      return downloadExport('seleccion-' + crypto.randomUUID() + '.md', () => new Blob([prompt], { type: 'text/markdown' }));
+      if (!isNative(dest) && await requestFolderPermission(dest, WRITE_PERMISSION) !== 'granted') {
+        throw new Error('Autorizá la escritura en la carpeta del proyecto para guardar la selección.');
+      }
+      return writeManifest(dest, folder, prompt);
     },
   });
+  if (params.has('import')) {
+    const importer = history.querySelector('.repo-import');
+    importer.open = true;
+    importer.querySelector('summary').focus();
+  }
   for (const image of history.querySelectorAll('img[data-preview]')) observer.observe(image);
 }
 

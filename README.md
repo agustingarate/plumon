@@ -72,9 +72,9 @@ Si el guardado falla, abrí **Borradores** desde el menú lateral para recuperar
 
 ### Exportá reportes a un agente de IA o Figma
 
-1. En **Reportes**, usá el botón de compartir junto al reporte que querés exportar. Para incluir varios, usá **Exportar todos** o **Exportar resultados** en la parte superior de la lista.
+1. Usá **Guardar y compartir** al crear un reporte o el botón **Compartir reporte** desde su detalle. El modal se abre en la web que estás revisando. En **Reportes**, podés compartir uno o usar **Exportar todos** o **Exportar resultados** para incluir varios.
 2. En la ventana de exportación, revisá qué reportes quedaron seleccionados y elegí el **Agente**. Podés usar ChatGPT, Claude Code, Claude Cowork o Cursor. Podes seleccionar todos los reportes de un proyecto, todos los reportes de una sesión en particular, o un reporte especifico.
-3. Usá **Abrir chat en…** para llevar la selección a la aplicación, o **Copiar** para pegar el prompt en un chat. Si Chrome te pide permiso para preparar las capturas o abrir la aplicación, confirmalo.
+3. Usá **Abrir chat en…** para llevar la selección a la aplicación, o **Copiar** para pegar el prompt en un chat. La exportación referencia las capturas originales de la carpeta del proyecto. Si Chrome solo comparte el nombre de la carpeta, el prompt incluye ese nombre y la ubicación de cada archivo dentro de ella para que el agente pueda encontrarlo entre los archivos a los que tiene acceso.
 
 ![Ventana de exportación con un reporte seleccionado, ChatGPT como agente y los botones Copiar y Abrir chat en ChatGPT](docs/imagenes/apple-exportar.png)
 

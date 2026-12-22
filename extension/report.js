@@ -1,5 +1,5 @@
 import { classificationLines, reportChips, reportColors, reportFields } from './classification.js';
-import { chipTemplates, indexClassifyButton, indexFont, indexLicense, indexStyles, indexSearch, indexButton, indexPreviewButton, indexPreviewLink, indexExportButton, indexExportDialog, indexExportScript } from './index-ui.js';
+import { chipTemplates, indexClassifyButton, indexFont, indexLicense, indexStyles, indexSearch, indexButton, indexPreviewButton, indexPreviewLink, indexExportButton, indexExportDialog, indexExportScript, indexExportStyles } from './index-ui.js';
 import { REPORT_ID } from './db.js';
 import { isReportFolder, matchesReportFolder, SESSION_FOLDER, shortId } from './names.js';
 
@@ -124,6 +124,14 @@ function displayDate(iso) {
   return historyDate.format(new Date(iso.replace(/[+-]\d{2}:?\d{2}$/, 'Z')));
 }
 
+export function exportReportData(report) {
+  const { id, comment, url, classification, selection, session, project, viewport } = report;
+  const target = selection.kind === 'area' ? JSON.stringify(selection.rects) :
+    selection.kind === 'text' ? selection.quote : selection.selector;
+  return { id, comment, url, classification, target, viewport: viewport ? size(viewport) : '',
+    session: session ? 'Sesión de ' + project.name + ' · ' + displayDate(session.startedAt.iso) + ' · ' + shortId(session.id) : 'Reportes anteriores' };
+}
+
 function historyTime(iso, label = '') {
   return '<time datetime="' + html(iso) + '">' + label + html(displayDate(iso)) + '</time>';
 }
@@ -145,7 +153,7 @@ export function historyParts(reports, { sessionName, projectId, paletteProject, 
   const sections = [...groups.values()].map(group => {
     const { session, project } = group[0];
     const title = session ? 'Sesión de ' + project.name : 'Reportes anteriores';
-    const groupLabel = session ? title + ' · ' + displayDate(session.startedAt.iso) + ' · ' + shortId(session.id) : title;
+    const groupLabel = exportReportData(group[0]).session;
     const meta = session ? '<p class="history-meta">' + historyTime(session.startedAt.iso, 'Inicio · ') +
       '<span class="history-id">ID de sesión ' + shortId(session.id) + '</span></p>' : '';
     const rows = group.map(report => {
@@ -154,15 +162,14 @@ export function historyParts(reports, { sessionName, projectId, paletteProject, 
       const thumb = settings ? 'button' : 'a';
       const thumbAttrs = settings ? 'type="button"' : 'href="' + capture + '" target="_blank" rel="noopener"';
       const quote = report.selection.kind === 'text' ? '<p class="quote">' + html(report.selection.quote) + '</p>' : '';
-      const target = report.selection.kind === 'area' ? JSON.stringify(report.selection.rects) :
-        report.selection.kind === 'text' ? report.selection.quote : report.selection.selector;
+      const { target, viewport } = exportReportData(report);
       const attributes = reportFields.map(({ key }) => 'data-' + key.toLowerCase() + '="' + html(report.classification?.[key] || '') + '"').join(' ');
       const palette = !report.project?.id || report.project.id === paletteProject?.id ? paletteProject : undefined;
       const classification = reportChips(report, palette).map(chip => {
         const tokens = { __FIELD__: html(chip.label), __VALUE__: html(chip.name), '#010203': chip.color };
         return chipTemplates[chip.icon].replace(/__FIELD__|__VALUE__|#010203/g, token => tokens[token]);
       }).join('');
-      return `<li class="report" ${attributes} data-id="${html(report.id)}" data-path="${path}" data-target="${html(target || '')}" data-viewport="${html(report.viewport ? size(report.viewport) : '')}">
+      return `<li class="report" ${attributes} data-id="${html(report.id)}" data-path="${path}" data-target="${html(target || '')}" data-viewport="${html(viewport)}">
       <${thumb} class="thumb" data-capture ${thumbAttrs} aria-label="Ver captura en otra pestaña"><img loading="lazy" ${settings ? 'data-preview="' + html(report.id) + '"' : 'src="' + capture + '"'} alt=""></${thumb}>
       <div class="detail">
         <div class="history-meta">${historyTime(report.date.iso)}<span class="history-id">ID de reporte ${shortId(report.id)}</span></div>
@@ -201,61 +208,10 @@ p{margin:.3rem 0;overflow-wrap:anywhere}.count,.history-meta,.url,.quote{color:v
 .thumb:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 .comment{white-space:pre-wrap;font-weight:650}nav{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}
 @media(max-width:29rem){.report{grid-template-columns:minmax(0,1fr);gap:.6rem}.thumb{max-width:14rem}}
-#export-dialog{margin:auto;width:min(42rem,calc(100% - 2rem));max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:.8rem;background:var(--background);color:var(--foreground);padding:0}
-#export-dialog::backdrop{background:rgb(0 0 0 / .45)}
-.export-layout{display:grid;gap:1rem;padding:1.25rem}.export-heading,.export-actions{display:flex;justify-content:space-between;gap:.6rem;align-items:center;flex-wrap:wrap}
-.export-heading h2{font-size:1.2rem;font-weight:600}.export-actions{justify-content:flex-end}
 .classification-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr));gap:.65rem}
 .classification-fields [data-slot=native-select-wrapper]{width:100%}
 #report-filters{width:min(100%,40rem)}
-#export-list{max-height:30dvh;overflow:auto;padding:.65rem;border:1px solid var(--border);border-radius:.5rem}
-#export-list label{display:flex;align-items:center;gap:.65rem;padding:.35rem;overflow-wrap:anywhere;cursor:pointer;font-size:.8125rem;line-height:1.35}
-#export-list [data-slot=checkbox]{flex:none}#export-list fieldset{min-width:0;margin-top:.65rem;border-top:1px solid var(--border)}
-#export-list legend{max-width:100%}
-#export-list legend,#export-list>label{font-weight:600}
-#export-list img{width:3rem;height:2rem;object-fit:contain;flex:none;background:var(--muted)}
-.export-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr));gap:.75rem}
-.export-fields [data-slot=native-select-wrapper]{width:100%}
-.export-select{width:100%;height:2.25rem;padding:0 .75rem;font-size:.875rem;font-weight:400;line-height:1.25rem;border-color:var(--input);background:var(--background)}
-select.export-select{padding-inline-end:2.25rem}
-.export-select:hover{background:var(--accent);color:var(--accent-foreground)}
-.export-select .export-chevron,.export-select+[data-slot=native-select-icon]{color:var(--muted-foreground);opacity:1}
-.export-select+[data-slot=native-select-icon]{right:.75rem}
-.export-selection-comment{white-space:pre-wrap;font-weight:500}
-.export-comment{background:var(--muted);padding:.75rem 1rem;border-radius:.35rem;min-width:0}
-.export-comment figcaption{font-size:.75rem;font-weight:600;color:var(--muted-foreground)}
-.export-comment blockquote{white-space:pre-wrap;overflow-wrap:anywhere;margin:.3rem 0 0;font-weight:500}
-.export-icons,.copy-control{display:inline-flex;align-items:center}
-[data-export] .export-divider[data-orientation=vertical]{height:1rem;margin-inline:.125rem}
-.export-icons>span,.export-icons>small{display:grid;place-items:center;width:1.6rem;height:1.6rem;border:2px solid var(--background);border-radius:50%;background:var(--secondary);color:var(--foreground)}
-.export-icons>*+*{margin-inline-start:-.45rem}.export-icons>small{font:500 .75rem/1 Geist,sans-serif}
-.export-icons [data-brand=Figma]{background:#d9f0e8;color:#184f40}.export-icons [data-brand=Claude]{background:#f7daca;color:#8c4129}.export-icons svg{width:.85rem;height:.85rem}
-.copy-control button,.copy-control select{height:2.25rem;padding-block:0;font-weight:500;line-height:1.25rem}
-.copy-control button{border-radius:.4rem 0 0 .4rem}
-.copy-control select{border-radius:0 .4rem .4rem 0;padding-inline:.625rem 1.6rem;field-sizing:content;background:var(--background)}
-.copy-control select:hover{background:var(--accent)}
-.copy-control [data-slot=native-select-icon]{right:.375rem;width:.875rem;height:.875rem;opacity:1}
-.repo-import>summary{display:inline-flex;align-items:center;gap:.5rem;min-height:2rem;max-width:100%;border-radius:.35rem;font-size:.875rem;font-weight:500;cursor:pointer}
-.repo-import>summary::-webkit-details-marker{display:none}
-.repo-import>summary:hover{text-decoration:underline;text-underline-offset:.18em}
-.repo-import>summary:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-.repo-import>summary>svg{width:1rem;height:1rem;color:var(--muted-foreground)}
-.repo-import[open]>summary>svg{transform:rotate(180deg)}
-.repo-source{display:grid;gap:.625rem;margin-top:.375rem;padding:.75rem;background:var(--muted);border-radius:.5rem;font-size:.8125rem}
-.repo-source p{margin:0;overflow-wrap:anywhere}
-.repo-source-path{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:.35rem;width:100%}
-.repo-source-path textarea{overflow-wrap:anywhere;background:var(--background)}
-.repo-source>div:empty{display:none}
-.export-agent-value{display:inline-flex;align-items:center;gap:.5rem}
-.export-agent-value>svg{color:var(--muted-foreground)}
-.agent-menu{min-width:var(--radix-select-trigger-width);max-height:var(--radix-select-content-available-height);overflow:auto;padding:.25rem;border:1px solid var(--border);border-radius:.5rem;background:var(--background);color:var(--foreground);box-shadow:0 .35rem 1rem #0002}
-.agent-option{display:grid;grid-template-columns:1rem minmax(0,1fr) 1rem;align-items:center;gap:.5rem;padding:.45rem .5rem;border-radius:.25rem;outline:none;font-size:.875rem;cursor:default}
-.agent-option[data-highlighted]{background:var(--accent);color:var(--accent-foreground)}
-.agent-option svg{width:1rem;height:1rem}.agent-option>svg{color:var(--muted-foreground)}
-.copy-control:has([hidden]) button{border-radius:.4rem}.copy-control select{border-left:0}#export-list fieldset>div>label{padding:.45rem .25rem .45rem 1rem}
-#export-dialog footer{display:grid;gap:.75rem}
-#export-dialog footer>:empty{display:none}
-#export-count,#export-reopen{font-size:.875rem}#export-count{margin:0}#export-reopen a{text-decoration:underline}
+${indexExportStyles}
 ${settings ? '}' : ''}`;
   const body = `<section data-history data-exports="${settings ? '' : (globalThis.chrome?.runtime?.getURL?.('exports.html') || '')}" data-project="${html(projectId ?? sessionReport?.project?.id ?? sorted.find(report => report.project?.id)?.project.id ?? '')}">
 <header>${settings ? '' : '<h1>' + pageTitle + '</h1>'}${sessionMeta}${backLink}<div class="index-tools">${indexSearch}${sorted.length ? exportButton('many', 'Exportar todos') : ''}</div></header>
@@ -422,7 +378,7 @@ export async function pageReports(folder, projectId, url, project) {
   });
 }
 
-async function locateReport(folder, projectId, url, id, path) {
+export async function locateReport(folder, projectId, url, id, path) {
   const parts = typeof path === 'string' ? path.split('/') : [];
   const name = parts.at(-1);
   const session = parts.length === 2 ? parts[0] : undefined;

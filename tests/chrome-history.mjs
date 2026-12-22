@@ -68,7 +68,7 @@ try {
     await findPanel();
   }
   async function ui(expression) {
-    const result = await tab.call('Runtime.callFunctionOn', { objectId: root, returnByValue: true,
+    const result = await tab.call('Runtime.callFunctionOn', { objectId: root, returnByValue: true, userGesture: true,
       functionDeclaration: 'function(){const q=s=>this.querySelector(s);const btn=t=>[...this.querySelectorAll("button")].find(b=>b.textContent===t || b.getAttribute("aria-label")===t);return (' + expression + ')}' });
     if (result.exceptionDetails) throw Error(result.exceptionDetails.exception.description);
     return result.result.value;
@@ -84,10 +84,29 @@ try {
     await mouse('mouseMoved', endX, endY);
     await mouse('mouseReleased', endX, endY);
   }
-  async function save(comment) {
+  async function save(comment, share = false) {
     await until(() => ui('!q("#panel-editor").hidden'), 'editor');
-    await ui(`(q("textarea").value=${JSON.stringify(comment)},q("textarea").dispatchEvent(new Event("input",{bubbles:true})),q("#panel-save").click())`);
+    await ui(`(q("textarea").value=${JSON.stringify(comment)},q("textarea").dispatchEvent(new Event("input",{bubbles:true})),q(${JSON.stringify(share ? '#panel-share' : '#panel-save')}).click())`);
     await until(() => ui('q("#panel-editor").hidden'), 'guardado');
+  }
+  async function verifyExport(comment, keyboard = false) {
+    await until(() => ui('q("#export-dialog")?.open'), 'modal abierto en la web revisada');
+    assert.equal(await ui('q("#export-title").textContent'), 'Exportar reporte');
+    assert.equal(await ui('q("#export-count").textContent'), '1 reporte seleccionado');
+    assert.equal(await ui('q("#export-summary blockquote").textContent'), comment);
+    assert.equal(await ui('q("#export-folder") === null'), true);
+    const { targetInfos } = await app.send('Target.getTargets');
+    assert.ok(targetInfos.every(target => !target.url.includes('/exports.html')));
+    if (keyboard) {
+      await ui('q("#export-copy").click()');
+      await until(() => ui('q("#export-message").textContent.includes("Prompt copiado")'), 'copia desde el modal en la web');
+    }
+    if (keyboard) {
+      await tab.call('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+      await tab.call('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+    } else await ui('q("#export-close").click()');
+    await until(() => ui('!q("#export-dialog")'), 'modal cerrado');
+    assert.equal(await ui('!!q("#panel-heading")'), true);
   }
   await open();
   await until(() => ui('!q("#panel-session-action").hidden'), 'activar sesión en una web sin proyecto');
@@ -182,7 +201,8 @@ try {
   for (const [key, value] of Object.entries(expected)) {
     await ui(`(q('#picker-${key}').value = ${JSON.stringify(value)}, q('#picker-${key}').dispatchEvent(new Event('change')))`);
   }
-  await save('Corregir el botón');
+  await save('Corregir el botón', true);
+  await verifyExport('Corregir el botón', true);
   await see('1 reporte en esta pantalla');
   assert.deepEqual(await evaluate(settings, `(async () => {
     const { listProjects } = await import('./projects.js');
@@ -211,6 +231,13 @@ try {
   assert.equal(await ui('q(".panel").scrollWidth <= q(".panel").clientWidth'), true);
   await writeFile(join(output, 'panel-320.png'), Buffer.from((await tab.call('Page.captureScreenshot')).data, 'base64'));
   await tab.call('Emulation.clearDeviceMetricsOverride');
+  await button('Compartir reporte');
+  await verifyExport('Corregir el botón');
+  const selectedStyle = await ui(`(() => {
+    const button = btn("Compartir reporte");
+    return [getComputedStyle(button).color, button.dataset.variant, button.dataset.size, button.querySelector('.export-icons').innerHTML];
+  })()`);
+  assert.equal(await ui('this.activeElement?.getAttribute("aria-label")'), 'Compartir reporte');
   await button('Cerrar detalle');
   await button('Ocultar marcas');
   await drag(130, 121);
@@ -247,6 +274,12 @@ try {
   await evaluate(tab.call, "document.querySelector('aside').remove()");
   await see('1 reporte sin ubicación');
   await ui('q("summary").click()');
+  assert.deepEqual(await ui(`(() => {
+    const button = q('.history-missing [aria-label="Compartir reporte"]');
+    return [getComputedStyle(button).color, button.dataset.variant, button.dataset.size, button.querySelector('.export-icons').innerHTML];
+  })()`), selectedStyle);
+  await button('Compartir reporte');
+  await verifyExport('Alinear el recuadro');
   await button('Ver captura original');
   await until(() => ui('q(".history-comments canvas")?.width > 300'), 'captura original');
   await evaluate(tab.call, "history.pushState({},'', '/otra')");

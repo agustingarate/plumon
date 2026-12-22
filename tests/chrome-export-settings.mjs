@@ -1,6 +1,6 @@
 // Exercise the standard Chrome folder flow with no registered native host.
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,11 +40,10 @@ await writeFile(join(ext, 'test-launch.js'), `
   }, true);
 `);
 const manifest = JSON.parse(await readFile(join(ext, 'manifest.json')));
-manifest.optional_permissions = ['nativeMessaging'];
-manifest.permissions.push('downloads');
-await writeFile(join(ext, 'manifest.json'), JSON.stringify(manifest));
+assert.ok(![...manifest.permissions, ...manifest.optional_permissions].includes('downloads'));
 const downloads = join(temp, 'downloads');
 await mkdir(downloads);
+const originals = join(temp, 'reportes');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jw4UAAAAASUVORK5CYII=', 'base64');
 const app = openChrome(join(temp, 'profile'), ['--headless=new']);
 try {
@@ -60,7 +59,7 @@ try {
     throw new Error(expr + ' · ' + await run("location.href + ' · ' + document.body.innerText.slice(-700)"));
   }
   await until("!!document.querySelector('#project-form')");
-  await run(`(async()=>{
+  const originalIds = await run(`(async()=>{
     const folder=await(await navigator.storage.getDirectory()).getDirectoryHandle('reportes',{create:true});
     const {putSetting,putDraft}=await import('./db.js');
     const portalFolder=await(await navigator.storage.getDirectory()).getDirectoryHandle('portal',{create:true});
@@ -76,13 +75,20 @@ try {
         ...(project ? {placement:{project}} : {})});
     }
     const {writeFile}=await import('./report.js');
+    const ids = [];
     for(let i=0;i<8;i++){
       const id=crypto.randomUUID(), dir=await folder.getDirectoryHandle(id,{create:true});
+      ids.push(id);
       const report={id, schemaVersion:1, comment:'Hallazgo '+(i+1), url:'https://example.test/pago',date:{iso:'2026-11-24T12:00:00Z'},selection:{kind:'dom',selector:'main'}};
       await writeFile(dir,'reporte.json',JSON.stringify(report));await writeFile(dir,'reporte.md',report.comment);
       await writeFile(dir,'captura.png',Uint8Array.from(atob(${JSON.stringify(png.toString('base64'))}),c=>c.charCodeAt(0)));
     }
+    return ids;
   })()`);
+  for (const id of originalIds) {
+    await mkdir(join(originals, id), { recursive: true });
+    await writeFile(join(originals, id, 'captura.png'), png);
+  }
   const optionsURL = 'chrome-extension://' + id + '/options.html?project=checkout';
   await tab.call('Page.navigate', { url: optionsURL + '&permission-test=1' });
   await until("document.querySelector('#folder-name')?.textContent === 'reportes'");
@@ -242,13 +248,63 @@ try {
   await run(`
     window.launched=[];document.addEventListener('click',e=>{const a=e.target.closest('a');if(['cursor:', 'claude:', 'codex:'].includes(a?.protocol)){e.preventDefault();launched.push(a.href)}},true);
     q('#export-open').click()`);
-  await until('window.launched?.length === 1 || !!document.querySelector("#export-message [data-kind=error]")');
-  assert.ok(await run('launched.length'), await run("q('#export-message').textContent"));
+  await until('window.launched?.length === 1');
+  assert.equal(await run("q('#export-folder')"), null);
   const link = new URL(await run('launched[0]'));
-  assert.equal(link.hostname,'cowork');
-  const files = link.searchParams.getAll('file');
-  assert.equal(new Set(files).size, 8);
-  for(const file of files) assert.deepEqual(await readFile(file),png);
+  assert.equal(link.hostname, 'cowork');
+  assert.deepEqual(link.searchParams.getAll('file'), []);
+  const batchPrompt = link.searchParams.get('q');
+  assert.match(batchPrompt, /carpeta local de reportes «reportes»/);
+  for (const id of originalIds) assert.ok(batchPrompt.includes('reportes/' + id + '/captura.png'));
+  assert.deepEqual(await readdir(downloads), []);
+  await run(`q('#export-close').click(); q('[data-export=one]').click();
+    Object.defineProperty(navigator.clipboard, 'writeText', {configurable: true, value: async text => { window.copiedReport = text; }});
+    q('#export-copy').click()`);
+  const singleId = await run("q('[data-export=one]').closest('.report').dataset.id");
+  const singlePrompt = await run('window.copiedReport');
+  assert.ok(singlePrompt.includes('reportes/' + singleId + '/captura.png'));
+  assert.ok(singlePrompt.includes('reportes/' + singleId + '/reporte.md'));
+  assert.equal(originalIds.filter(id => singlePrompt.includes(id)).length, 1);
+  assert.deepEqual(await readdir(downloads), []);
+
+  const handoff = new URLSearchParams({ project: 'checkout', ids: originalIds.join(','), agent: 'cowork', root: originals });
+  const indexed = await app.page('chrome-extension://' + id + '/exports.html#' + handoff);
+  const indexRun = expr => evaluate(indexed.call, expr, { userGesture: true });
+  for (let i = 0; i < 100 && !await indexRun("document.querySelector('#export-dialog')?.open"); i++) await wait(40);
+  const absoluteLink = new URL(await indexRun(`(() => {
+    let result;
+    document.addEventListener('click', event => {
+      const anchor = event.target.closest('a');
+      if (anchor?.protocol !== 'claude:') return;
+      event.preventDefault();
+      result = anchor.href;
+    }, true);
+    document.querySelector('#export-open').click();
+    return result;
+  })()`));
+  const files = absoluteLink.searchParams.getAll('file');
+  assert.deepEqual(new Set(files), new Set(originalIds.map(id => join(originals, id, 'captura.png'))));
+  for (const file of files) assert.deepEqual(await readFile(file), png);
+  await app.send('Target.closeTarget', { targetId: indexed.targetId });
+  await app.send('Target.activateTarget', { targetId: tab.targetId });
+  await run("q('#export-close').click(); q('[data-export=many]').click()");
+  await run(`q('#export-task').value='figma';q('#export-task').dispatchEvent(new Event('input'));
+    q('#export-figma').value='https://www.figma.com/design/fixture/Feedback?node-id=1-2&note=' + 'x'.repeat(11000);
+    q('#export-open').click()`);
+  await until("q('#export-message').textContent.includes('Selección guardada')");
+  const manifestFile = await run(`(async () => {
+    const { listProjects } = await import('./projects.js');
+    const { destination } = (await listProjects()).find(project => project.id === 'checkout');
+    for await (const entry of destination.values()) {
+      if (entry.name.startsWith('seleccion-')) return { name: entry.name, text: await (await entry.getFile()).text() };
+    }
+  })()`);
+  assert.ok(manifestFile.text.includes('reportes/' + singleId + '/captura.png'));
+  await run("q('#export-open').click()");
+  const manifestLink = new URL(await run('launched[1]'));
+  assert.ok(manifestLink.searchParams.get('q').includes('reportes/' + manifestFile.name));
+  assert.deepEqual(await readdir(downloads), []);
+  await run("q('#export-task').value='resolve'; q('#export-task').dispatchEvent(new Event('input'))");
   assert.ok(await run("q('#export-copy-target').parentElement.hidden"));
   await run(`q('#export-mode').value='separate';q('#export-mode').dispatchEvent(new Event('input'));q('#export-agent').value='cursor';q('#export-agent').dispatchEvent(new Event('change'))`);
   assert.equal(await run("q('#export-project').options.length"), 1);

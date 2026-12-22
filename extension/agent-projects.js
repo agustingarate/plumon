@@ -1,4 +1,4 @@
-import { getSetting, putSetting, removeSetting } from '../extension/db.js';
+import { getSetting, putSetting, removeSetting } from './db.js';
 
 export const absolutePath = path => typeof path === 'string' && /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path);
 

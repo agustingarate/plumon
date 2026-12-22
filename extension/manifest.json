@@ -40,7 +40,6 @@
     }
   },
   "optional_permissions": [
-    "nativeMessaging",
-    "downloads"
+    "nativeMessaging"
   ]
 }

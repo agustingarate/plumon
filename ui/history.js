@@ -2,7 +2,7 @@ import { mountHistory } from './history-view';
 import { overlap, restoreReport } from './report-anchors';
 import { markColor } from './mark-colors';
 
-export function reportHistory({ container, layer, listen, signal, send, phase, viewport, rectsFor,
+export function reportHistory({ container, layer, listen, signal, send, share, phase, viewport, rectsFor,
   clipToScrollContainers, textTarget, excludedText, draw, pin, placePanel, onError }) {
   const view = mountHistory(container);
   const buttons = new Map();
@@ -59,6 +59,7 @@ export function reportHistory({ container, layer, listen, signal, send, phase, v
       if (result.url !== pageKey() || !result.dataUrl) throw new Error('Cambió la página.');
       return result.dataUrl;
     },
+    share,
   };
 
   function render() {

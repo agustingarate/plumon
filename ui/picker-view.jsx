@@ -95,6 +95,7 @@ function PickerView({ initialMode, initialColor, paused, onModeChange, onColorCh
           <ClassificationFields prefix="picker" />
           <div className="flex flex-wrap items-center gap-2">
             <Button id="panel-save" type="button" size="sm" disabled>Guardar reporte</Button>
+            <Button id="panel-share" type="button" variant="outline" size="sm" disabled>Guardar y compartir</Button>
             <Button id="panel-discard" type="button" variant="ghost" size="sm">Descartar</Button>
           </div>
         </div>

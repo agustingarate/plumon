@@ -5,6 +5,7 @@ import { Button } from './components/button';
 import { Alert, AlertTitle, AlertDescription } from './components/alert';
 import { StatusChip } from './status-chip';
 import { notice } from '../extension/feedback.js';
+import { ExportButton } from './export-view';
 
 function HistoryError({ title, description }) {
   const feedback = useRef(null);
@@ -46,14 +47,15 @@ function OriginalCapture({ report, getImage }) {
   </>;
 }
 
-function Comments({ reports, original, getImage }) {
+function Comments({ reports, original, actions }) {
   return <ul className="history-comments">
     {reports.map(report => <li key={report.id}>
       <p className="report-comment">{report.comment}</p>
       {report.chips?.length > 0 && <div className="report-chips">
         {report.chips.map(({ key, ...chip }) => <StatusChip key={key} {...chip} />)}
       </div>}
-      {original && <OriginalCapture report={report} getImage={getImage} />}
+      <ExportButton label="Compartir reporte" onClick={event => actions.share(report, event.currentTarget)} />
+      {original && <OriginalCapture report={report} getImage={actions.getImage} />}
     </li>)}
   </ul>;
 }
@@ -82,7 +84,7 @@ function HistoryReports({ count, shown, active, duplicate, missing, actions }) {
         </Button>}
       </AlertTitle>
       <AlertDescription>
-        <Comments reports={active} />
+        <Comments reports={active} actions={actions} />
         {duplicate && <div className="flex flex-wrap gap-1">
           <Button variant="outline" size="xs" onClick={actions.close}>Volver</Button>
           <Button size="xs" onClick={actions.continue}>Crear otro reporte</Button>
@@ -91,7 +93,7 @@ function HistoryReports({ count, shown, active, duplicate, missing, actions }) {
     </Alert>}
     {missing.length > 0 && <details className="history-missing">
       <summary>{missing.length === 1 ? '1 reporte sin ubicación' : missing.length + ' reportes sin ubicación'}</summary>
-      <Comments original reports={missing} getImage={actions.getImage} />
+      <Comments original reports={missing} actions={actions} />
     </details>}
   </div>;
 }
